@@ -1,10 +1,10 @@
-// Patches Dia with daypatch.dylib (shipped inside DayPatch.app, so no compiler is needed).
+// Patches Dia with daypatch.dylib (shipped inside DiaPlus.app, so no compiler is needed).
 //
 // Two modes:
-//  - In place (default): /Applications/Dia.app itself becomes "Dia ✦". An untouched
+//  - In place (default): /Applications/Dia.app itself becomes "Dia+". An untouched
 //    copy of the original is kept as a backup (an APFS clone, so it takes no space),
-//    Dia's own updater stays on, and after it installs an update DayPatch re-patches.
-//  - Copy: a separate ~/Applications/Dia ✦.app; the regular Dia stays stock.
+//    Dia's own updater stays on, and after it installs an update DiaPlus re-patches.
+//  - Copy: a separate ~/Applications/Dia+.app; the regular Dia stays stock.
 import AppKit
 
 enum PatchMode: String { case inPlace, copy }
@@ -17,7 +17,7 @@ enum PatchError: LocalizedError {
         case .patchedRunning: return "Quit Dia first."
         case .busy: return "Already patching."
         case .noBackup: return "The original Dia backup is missing. Reinstall Dia, then patch again."
-        case .permission: return "macOS blocked DayPatch from changing Dia. Allow DayPatch in System Settings › Privacy & Security › App Management, then try again."
+        case .permission: return "macOS blocked DiaPlus from changing Dia. Allow DiaPlus in System Settings › Privacy & Security › App Management, then try again."
         case .step(let s): return s
         }
     }
@@ -41,14 +41,14 @@ final class PatchEngine: Sendable {
     }
     static var supportDir: URL {
         ProcessInfo.processInfo.environment["DAYPATCH_SUPPORT_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/daypatch")
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/diaplus")
     }
     /// The untouched original Dia, kept while Dia itself is patched.
     static var backup: URL { supportDir.appendingPathComponent("Dia-original.app") }
     static var copyDestination: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Dia ✦.app")
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Dia+.app")
     }
-    static let appName = "Dia ✦"
+    static let appName = "Dia+"
     /// What to quit before patching: Dia itself in place, the copy otherwise.
     static var targetName: String { mode == .inPlace ? "Dia" : appName }
 
@@ -114,7 +114,7 @@ final class PatchEngine: Sendable {
                 return PatchStatus(state: .needsPatch(updated ? "Dia was updated" : "Dia isn't patched"), diaVersion: v)
             }
             var s = PatchStatus(state: .upToDate, diaVersion: Self.version(Self.backup) ?? Self.version(Self.source), patchedFrom: Self.version(Self.source))
-            if (src["DayPatchPatchVersion"] as? String) != patchVersion { s.state = .needsPatch("New DayPatch version") }
+            if (src["DayPatchPatchVersion"] as? String) != patchVersion { s.state = .needsPatch("New DiaPlus version") }
             else if !FileManager.default.fileExists(atPath: Self.backup.path) { s.state = .needsPatch("Original backup missing") }
             else if !Self.signatureValid(Self.source) { s.state = .needsPatch("\(Self.appName) was modified") }
             return s
@@ -127,11 +127,11 @@ final class PatchEngine: Sendable {
         let patchedFrom = dst["DayPatchSourceBuild"] as? String
         var s = PatchStatus(state: .upToDate, diaVersion: diaVersion, patchedFrom: Self.version(Self.copyDestination))
         if patchedFrom == nil {
-            s.state = .needsPatch("Built outside DayPatch")
+            s.state = .needsPatch("Built outside DiaPlus")
         } else if patchedFrom != diaBuild {
             s.state = .needsPatch("Dia was updated")
         } else if (dst["DayPatchPatchVersion"] as? String) != patchVersion {
-            s.state = .needsPatch("New DayPatch version")
+            s.state = .needsPatch("New DiaPlus version")
         } else if !Self.signatureValid(Self.copyDestination) {
             s.state = .needsPatch("\(Self.appName) was modified")
         }
@@ -144,7 +144,7 @@ final class PatchEngine: Sendable {
         return NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.resolvingSymlinksInPath().path == path }
     }
 
-    /// Is an app DayPatch would replace running? Dia itself and its backup (the passkey
+    /// Is an app DiaPlus would replace running? Dia itself and its backup (the passkey
     /// handoff runs it) in place; the copy otherwise.
     static var patchedIsRunning: Bool { isRunning(destination) || (mode == .inPlace && isRunning(backup)) }
     static var diaIsRunning: Bool { isRunning(source) }
@@ -161,8 +161,8 @@ final class PatchEngine: Sendable {
     /// Runs off the main thread; takes ~10 s (APFS clone + signing).
     func patch() throws {
         let fm = FileManager.default
-        // Everything below goes into the browser: refuse a tampered DayPatch.app.
-        guard Self.signatureValid(Bundle.main.bundleURL) else { throw PatchError.step("DayPatch.app was modified. Reinstall it, then patch again.") }
+        // Everything below goes into the browser: refuse a tampered DiaPlus.app.
+        guard Self.signatureValid(Bundle.main.bundleURL) else { throw PatchError.step("DiaPlus.app was modified. Reinstall it, then patch again.") }
         Migration.mergeSplitProfiles()
         try withLock {
             Self.recoverSwap(at: Self.source)
@@ -207,7 +207,7 @@ final class PatchEngine: Sendable {
             try run("/usr/bin/codesign", ["-f", "-s", "-", frameworks.path], "Signing the patch")
 
             // Load the patch from the binary itself (a weak load command), rather than via
-            // DYLD_INSERT_LIBRARIES: Dia ✦ then doesn't accept injected code from the environment.
+            // DYLD_INSERT_LIBRARIES: Dia+ then doesn't accept injected code from the environment.
             let exe = staging.appendingPathComponent("Contents/MacOS/Dia")
             try run("/usr/bin/codesign", ["--remove-signature", exe.path], "Unsigning Dia's executable")
             try Self.insertLoadCommand(into: exe, dylib: "@executable_path/../Frameworks/daypatch.dylib")
@@ -221,13 +221,13 @@ final class PatchEngine: Sendable {
                 plist["SUEnableAutomaticChecks"] = false                // the copy follows the regular Dia
             }
             // Only the display name changes: Dia names its profile folder after CFBundleName,
-            // so keeping "Dia" there keeps Dia ✦ on the same profile as the regular Dia.
+            // so keeping "Dia" there keeps Dia+ on the same profile as the regular Dia.
             plist["CFBundleDisplayName"] = Self.appName
             plist["DayPatchSourceBuild"] = Self.info(pristine)?["CFBundleVersion"]
             plist["DayPatchPatchVersion"] = patchVersion
             guard (plist as NSDictionary).write(to: plistURL, atomically: true) else { throw PatchError.step("Writing Info.plist failed") }
 
-            try run("/usr/bin/codesign", ["-f", "-s", "-", "--options", "runtime", "--entitlements", entitlements.path, staging.path], "Signing Dia ✦")
+            try run("/usr/bin/codesign", ["-f", "-s", "-", "--options", "runtime", "--entitlements", entitlements.path, staging.path], "Signing Dia+")
             // The build takes a while: Dia may have started, or updated itself, meanwhile.
             guard !Self.patchedIsRunning else { throw PatchError.patchedRunning }
             if inPlace, (Self.info(Self.source)?["CFBundleVersion"] as? String) != startBuild {
@@ -238,7 +238,7 @@ final class PatchEngine: Sendable {
         }
     }
 
-    /// Puts the untouched original Dia back (in place mode). DayPatch then leaves it
+    /// Puts the untouched original Dia back (in place mode). DiaPlus then leaves it
     /// alone until the user patches again.
     func restoreOriginal() throws {
         let fm = FileManager.default

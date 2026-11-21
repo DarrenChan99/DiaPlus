@@ -1,7 +1,7 @@
-// Ed25519 keys and signatures for DayPatch's self-updates.
+// Ed25519 keys and signatures for DiaPlus's self-updates.
 //
 //   swift tools/update-key.swift generate <private-key-file>   writes the private key (base64, mode 600), prints the public key
-//   swift tools/update-key.swift sign <file>                    prints the base64 signature; key from $DAYPATCH_UPDATE_PRIVATE_KEY
+//   swift tools/update-key.swift sign <file>                    prints the base64 signature; key from $DIAPLUS_UPDATE_PRIVATE_KEY
 //   swift tools/update-key.swift verify <file> <sig-file> <public-key-base64>
 import CryptoKit
 import Foundation
@@ -19,9 +19,9 @@ case "generate":
     print(key.publicKey.rawRepresentation.base64EncodedString())
 case "sign":
     guard args.count == 2 else { fail("usage: sign <file>") }
-    guard let b64 = ProcessInfo.processInfo.environment["DAYPATCH_UPDATE_PRIVATE_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+    guard let b64 = ProcessInfo.processInfo.environment["DIAPLUS_UPDATE_PRIVATE_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
           let raw = Data(base64Encoded: b64), let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: raw) else {
-        fail("DAYPATCH_UPDATE_PRIVATE_KEY is missing or invalid")
+        fail("DIAPLUS_UPDATE_PRIVATE_KEY is missing or invalid")
     }
     let data = try! Data(contentsOf: URL(fileURLWithPath: args[args.startIndex + 1]), options: .mappedIfSafe)
     print(try! key.signature(for: data).base64EncodedString())

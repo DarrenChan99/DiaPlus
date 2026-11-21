@@ -1,18 +1,18 @@
 #!/bin/bash
-# Builds ~/Applications/DayPatch.app: the menu bar companion, with the daypatch
+# Builds ~/Applications/DiaPlus.app: the menu bar companion, with the daypatch
 # dylib bundled so it can patch Dia without a compiler.
 #
 #   ./companion/build.sh               build and install
 #   ./companion/build.sh --launch      build, install, and open it
-#   ./companion/build.sh --no-install  build only (build/DayPatch.app; used by CI)
+#   ./companion/build.sh --no-install  build only (build/DiaPlus.app; used by CI)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-OUT="$ROOT/build/DayPatch.app"
-DEST="$HOME/Applications/DayPatch.app"
+OUT="$ROOT/build/DiaPlus.app"
+DEST="$HOME/Applications/DiaPlus.app"
 VERSION="$(cat "$ROOT/VERSION")"
-REPO="${DAYPATCH_REPO:-TA3/daypatch}"
+REPO="${DAYPATCH_REPO:-DarrenChan99/DiaPlus}"
 # Public key that update downloads must be signed with (see scripts/make-update-key.sh).
 UPDATE_KEY="${DAYPATCH_UPDATE_PUBLIC_KEY:-$(cat "$HERE/update-public-key.txt" 2>/dev/null || true)}"
 
@@ -27,26 +27,26 @@ cp "$ROOT/entitlements.plist" "$OUT/Contents/Resources/"
 echo "$VERSION" > "$OUT/Contents/Resources/VERSION"
 
 # The companion.
-swiftc -O -swift-version 5 -module-name DayPatch -target arm64-apple-macos14 \
-    -o "$OUT/Contents/MacOS/DayPatch" "$HERE"/Sources/*.swift
+swiftc -O -swift-version 5 -module-name DiaPlus -target arm64-apple-macos14 \
+    -o "$OUT/Contents/MacOS/DiaPlus" "$HERE"/Sources/*.swift
 
-"$OUT/Contents/MacOS/DayPatch" --make-icon "$OUT/Contents/Resources"
+"$OUT/Contents/MacOS/DiaPlus" --make-icon "$OUT/Contents/Resources"
 
 cat > "$OUT/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>dev.ta3.daypatch</string>
-  <key>CFBundleName</key><string>DayPatch</string>
-  <key>CFBundleExecutable</key><string>DayPatch</string>
+  <key>CFBundleIdentifier</key><string>io.github.darrenchan99.diaplus</string>
+  <key>CFBundleName</key><string>DiaPlus</string>
+  <key>CFBundleExecutable</key><string>DiaPlus</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>dev.ta3.daypatch</string>
-    <key>CFBundleURLSchemes</key><array><string>daypatch</string></array>
+    <key>CFBundleURLName</key><string>io.github.darrenchan99.diaplus</string>
+    <key>CFBundleURLSchemes</key><array><string>diaplus</string></array>
   </dict></array>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>DayPatchRepo</key><string>$REPO</string>
@@ -56,12 +56,12 @@ EOF
 
 codesign -f -s - "$OUT/Contents/Resources/daypatch.dylib"
 # Hardened runtime: DYLD_INSERT_LIBRARIES can't inject code that would inherit
-# DayPatch's App Management permission.
+# DiaPlus's App Management permission.
 codesign -f -s - --options runtime "$OUT"
 
 if [[ "${1:-}" == "--no-install" ]]; then echo "Built: $OUT"; exit 0; fi
 
-if pgrep -fx "$DEST/Contents/MacOS/DayPatch" >/dev/null; then pkill -fx "$DEST/Contents/MacOS/DayPatch"; sleep 1; fi
+if pgrep -fx "$DEST/Contents/MacOS/DiaPlus" >/dev/null; then pkill -fx "$DEST/Contents/MacOS/DiaPlus"; sleep 1; fi
 mkdir -p "$HOME/Applications"
 rm -rf "$DEST"
 cp -R "$OUT" "$DEST"

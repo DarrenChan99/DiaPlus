@@ -1,11 +1,11 @@
 # Publishes a release when a version tag is pushed (git tag v1.2.3 && git push --tags).
 #
-# The release contains only DayPatch.app (this repo's companion + the daypatch
-# patch). Nothing of Dia's is downloaded, built or shipped: each user's DayPatch
-# builds Dia ✦ from their own installed Dia.
+# The release contains only DiaPlus.app (this repo's companion + the daypatch
+# patch). Nothing of Dia's is downloaded, built or shipped: each user's DiaPlus
+# builds Dia+ from their own installed Dia.
 #
 # Secrets:
-#   DAYPATCH_UPDATE_PRIVATE_KEY   required. Signs DayPatch.zip for the in-app updater
+#   DIAPLUS_UPDATE_PRIVATE_KEY   required. Signs DiaPlus.zip for the in-app updater
 #                              (scripts/make-update-key.sh creates it).
 #   Optional, for a Developer ID signed + notarized app (no Gatekeeper warning):
 #   APPLE_CERTIFICATE_P12      base64 of a "Developer ID Application" .p12
@@ -36,7 +36,7 @@ jobs:
       - name: Tests
         run: ./tests/run.sh
 
-      - name: Build DayPatch.app
+      - name: Build DiaPlus.app
         run: ./companion/build.sh --no-install
 
       - name: Sign with Developer ID and notarize
@@ -57,22 +57,22 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN"
           IDENTITY="Developer ID Application"
-          codesign -f -s "$IDENTITY" --options runtime --timestamp build/DayPatch.app/Contents/Resources/daypatch.dylib
-          codesign -f -s "$IDENTITY" --options runtime --timestamp build/DayPatch.app
-          ditto -c -k --keepParent build/DayPatch.app "$RUNNER_TEMP/notarize.zip"
+          codesign -f -s "$IDENTITY" --options runtime --timestamp build/DiaPlus.app/Contents/Resources/daypatch.dylib
+          codesign -f -s "$IDENTITY" --options runtime --timestamp build/DiaPlus.app
+          ditto -c -k --keepParent build/DiaPlus.app "$RUNNER_TEMP/notarize.zip"
           xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
-          xcrun stapler staple build/DayPatch.app
+          xcrun stapler staple build/DiaPlus.app
 
       - name: Package and sign the update
         env:
-          DAYPATCH_UPDATE_PRIVATE_KEY: ${{ secrets.DAYPATCH_UPDATE_PRIVATE_KEY }}
+          DIAPLUS_UPDATE_PRIVATE_KEY: ${{ secrets.DIAPLUS_UPDATE_PRIVATE_KEY }}
         run: |
-          test -n "$DAYPATCH_UPDATE_PRIVATE_KEY" || { echo "DAYPATCH_UPDATE_PRIVATE_KEY secret is not set"; exit 1; }
+          test -n "$DIAPLUS_UPDATE_PRIVATE_KEY" || { echo "DIAPLUS_UPDATE_PRIVATE_KEY secret is not set"; exit 1; }
           test -s companion/update-public-key.txt || { echo "companion/update-public-key.txt is missing"; exit 1; }
-          ditto -c -k --keepParent build/DayPatch.app DayPatch.zip
-          swift tools/update-key.swift sign DayPatch.zip > DayPatch.zip.sig
-          swift tools/update-key.swift verify DayPatch.zip DayPatch.zip.sig "$(cat companion/update-public-key.txt)"
-          shasum -a 256 DayPatch.zip > DayPatch.zip.sha256
+          ditto -c -k --keepParent build/DiaPlus.app DiaPlus.zip
+          swift tools/update-key.swift sign DiaPlus.zip > DiaPlus.zip.sig
+          swift tools/update-key.swift verify DiaPlus.zip DiaPlus.zip.sig "$(cat companion/update-public-key.txt)"
+          shasum -a 256 DiaPlus.zip > DiaPlus.zip.sha256
 
       - name: Publish the release
         env:
@@ -81,10 +81,10 @@ jobs:
           # This version's section of CHANGELOG.md, without its heading.
           CHANGES="$(awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed '/./,$!d')"
           test -n "$CHANGES" || { echo "CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}"; exit 1; }
-          INSTALL="**Install:** unzip, move DayPatch.app to Applications, open it."
+          INSTALL="**Install:** unzip, move DiaPlus.app to Applications, open it."
           if [ "$HAS_DEVELOPER_ID" != "true" ]; then
-            INSTALL="$INSTALL This build isn't notarized: the first time, right-click DayPatch.app → Open."
+            INSTALL="$INSTALL This build isn't notarized: the first time, right-click DiaPlus.app → Open."
           fi
           NOTES="$(printf '%s\n\n%s' "$CHANGES" "$INSTALL")"
-          gh release create "$GITHUB_REF_NAME" DayPatch.zip DayPatch.zip.sig DayPatch.zip.sha256 \
-            --title "DayPatch ${GITHUB_REF_NAME#v}" --notes "$NOTES" --generate-notes
+          gh release create "$GITHUB_REF_NAME" DiaPlus.zip DiaPlus.zip.sig DiaPlus.zip.sha256 \
+            --title "DiaPlus ${GITHUB_REF_NAME#v}" --notes "$NOTES" --generate-notes

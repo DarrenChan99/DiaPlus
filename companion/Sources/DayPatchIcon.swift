@@ -1,4 +1,4 @@
-// DayPatch's icons, drawn in code.
+// DiaPlus's icons, drawn in code.
 //  - App icon: two sticking plasters on a tile in Dia's black (original artwork;
 //    it doesn't use or imitate Dia's logo, just its background colour).
 //  - Menu bar: a plaster silhouette (template image).
@@ -161,7 +161,7 @@ enum DayPatchIcon {
         }
     }
 
-    /// Writes AppIcon.icns into `dir` (build step: `DayPatch --make-icon <dir>`).
+    /// Writes AppIcon.icns into `dir` (build step: `DiaPlus --make-icon <dir>`).
     static func writeICNS(to dir: URL) throws {
         let set = dir.appendingPathComponent("AppIcon.iconset")
         try? FileManager.default.removeItem(at: set)

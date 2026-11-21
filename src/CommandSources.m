@@ -437,7 +437,7 @@ static NSString *likeEscape(NSString *s) {
 #pragma mark - Favicons
 
 // Dia's Chromium forgets which page used which favicon after a day or two, and drops
-// the images too. So DayPatch keeps its own copy of each site's icon, saved from
+// the images too. So DiaPlus keeps its own copy of each site's icon, saved from
 // Chromium's database while the site was recent, and falls back to it.
 static NSString *siteKey(NSURL *u) {
     NSString *host = u.host.lowercaseString;
@@ -447,7 +447,7 @@ static NSString *siteKey(NSURL *u) {
 }
 
 static NSString *siteIconPath(NSString *site) {
-    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/daypatch/site-icons"];
+    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/diaplus/site-icons"];
     return [dir stringByAppendingPathComponent:[site stringByAppendingPathExtension:@"png"]];
 }
 

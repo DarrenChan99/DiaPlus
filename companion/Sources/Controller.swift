@@ -1,4 +1,4 @@
-// DayPatch's state and actions, shared by the menu bar item and the window.
+// DiaPlus's state and actions, shared by the menu bar item and the window.
 import AppKit
 
 enum MenuBarMode: String, CaseIterable, Identifiable {
@@ -20,7 +20,7 @@ struct Health {
     var failures: Int { checks.filter { !$0.ok }.count }
 
     static var url: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/daypatch/health.json")
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/diaplus/health.json")
     }
 
     static func load() -> Health? {
@@ -50,7 +50,7 @@ enum Prefs {
         get { d.double(forKey: "lastSelfUpdateCheck") }
         set { d.set(newValue, forKey: "lastSelfUpdateCheck") }
     }
-    /// Newer DayPatch version seen on GitHub and not installed yet (for attention).
+    /// Newer DiaPlus version seen on GitHub and not installed yet (for attention).
     static var availableSelfVersion: String? {
         get { d.string(forKey: "availableSelfVersion").flatMap { SelfUpdater.isNewer($0, than: SelfUpdater.currentVersion) ? $0 : nil } }
         set { d.set(newValue, forKey: "availableSelfVersion") }
@@ -62,7 +62,7 @@ enum Prefs {
     }
 }
 
-/// Why DayPatch wants the user's attention, if at all. Shared with the background job.
+/// Why DiaPlus wants the user's attention, if at all. Shared with the background job.
 func attentionReason(status: PatchStatus, lastError: String?, health: Health?) -> String? {
     if let e = lastError { return e }
     if let h = health, h.failures > 0, h.date != Prefs.dismissedHealthDate {
@@ -72,7 +72,7 @@ func attentionReason(status: PatchStatus, lastError: String?, health: Health?) -
         return "Quit \(PatchEngine.targetName) to finish patching"
     }
     if let v = Prefs.availableSelfVersion, !Prefs.autoUpdateSelf {
-        return "DayPatch \(v) is available"
+        return "DiaPlus \(v) is available"
     }
     return nil
 }
@@ -121,7 +121,7 @@ final class Controller: ObservableObject {
     }
 
     /// `status()` runs codesign (~0.3 s): compute it off the main thread, in order, then publish it.
-    private let statusQueue = DispatchQueue(label: "dev.ta3.daypatch.status")
+    private let statusQueue = DispatchQueue(label: "io.github.darrenchan99.diaplus.status")
     func refresh(then: (@MainActor () -> Void)? = nil) {
         health = Health.load()
         let engine = self.engine
@@ -166,9 +166,9 @@ final class Controller: ObservableObject {
         }
     }
 
-    /// Dia updates itself. In place, Dia ✦ keeps Dia's own updater; this is the fallback:
+    /// Dia updates itself. In place, Dia+ keeps Dia's own updater; this is the fallback:
     /// put the original Dia back, open it to update, and re-patch once it quits.
-    /// In copy mode: open the regular Dia; DayPatch re-patches from the new version.
+    /// In copy mode: open the regular Dia; DiaPlus re-patches from the new version.
     @Published private(set) var updateHint: String?
 
     func updateDia() {
@@ -177,7 +177,7 @@ final class Controller: ObservableObject {
             updateHint = "Quit \(PatchEngine.targetName) first" + (patchInPlace ? "." : " — both share one profile.")
             return
         }
-        updateHint = "In Dia, choose Dia ▸ Check for Updates. Quit Dia when it's done; DayPatch re-patches automatically."
+        updateHint = "In Dia, choose Dia ▸ Check for Updates. Quit Dia when it's done; DiaPlus re-patches automatically."
         guard patchInPlace else {
             NSWorkspace.shared.openApplication(at: PatchEngine.source, configuration: .init())
             return
@@ -189,7 +189,7 @@ final class Controller: ObservableObject {
         }
     }
 
-    /// Puts the untouched Dia back; DayPatch leaves it alone until Patch is clicked.
+    /// Puts the untouched Dia back; DiaPlus leaves it alone until Patch is clicked.
     func restoreOriginal() {
         if PatchEngine.diaIsRunning { lastError = "Quit Dia first."; refresh(); return }
         run("Restoring the original Dia…", { try $0.restoreOriginal() }) { _ in }
@@ -232,7 +232,7 @@ final class Controller: ObservableObject {
         guard busy == nil else { return }
         if PatchEngine.patchedIsRunning {
             pendingRepatch = true
-            if !auto { notifyUser("Quit \(PatchEngine.targetName) to finish patching", "DayPatch will patch it as soon as it closes.") }
+            if !auto { notifyUser("Quit \(PatchEngine.targetName) to finish patching", "DiaPlus will patch it as soon as it closes.") }
             onChange?()
             return
         }
@@ -263,7 +263,7 @@ final class Controller: ObservableObject {
         }
     }
 
-    // MARK: Updating DayPatch itself
+    // MARK: Updating DiaPlus itself
 
     func checkSelfUpdate(manual: Bool = false) {
         guard !selfUpdateChecking else { return }
@@ -274,7 +274,7 @@ final class Controller: ObservableObject {
                 Prefs.lastSelfUpdateCheck = Date().timeIntervalSince1970
                 selfUpdate = r
                 Prefs.availableSelfVersion = r?.version
-                selfUpdateResult = r.map { "DayPatch \($0.version) is available" } ?? "DayPatch \(SelfUpdater.currentVersion) is the latest"
+                selfUpdateResult = r.map { "DiaPlus \($0.version) is available" } ?? "DiaPlus \(SelfUpdater.currentVersion) is the latest"
                 if let r, Prefs.autoUpdateSelf, !manual { installSelfUpdate(r) }
             } catch {
                 selfUpdateResult = error.localizedDescription
@@ -286,13 +286,13 @@ final class Controller: ObservableObject {
 
     func installSelfUpdate(_ r: DayPatchRelease) {
         guard busy == nil else { return }
-        busy = "Updating DayPatch to \(r.version)…"
+        busy = "Updating DiaPlus to \(r.version)…"
         onChange?()
         Task {
             do {
                 try await SelfUpdater.install(r)
                 Prefs.availableSelfVersion = nil
-                notifyUser("DayPatch updated to \(r.version)", "\(PatchEngine.appName) will be re-patched with it.")
+                notifyUser("DiaPlus updated to \(r.version)", "\(PatchEngine.appName) will be re-patched with it.")
                 SelfUpdater.relaunch()
                 NSApp.terminate(nil)
             } catch {

@@ -1,12 +1,12 @@
 // Passkeys from Apple Passwords only work in Dia's own, unmodified app: Apple ties
-// them to Dia's signature, which Dia ✦ can't keep. "Use Passkeys in Original Dia…"
-// (in the Dia ✦ menu, so the command bar finds it too) asks DayPatch to hand off:
-// Dia ✦ quits, the original Dia opens on the same profile, and DayPatch brings
-// Dia ✦ back once the user is signed in.
+// them to Dia's signature, which Dia+ can't keep. "Use Passkeys in Original Dia…"
+// (in the Dia+ menu, so the command bar finds it too) asks DiaPlus to hand off:
+// Dia+ quits, the original Dia opens on the same profile, and DiaPlus brings
+// Dia+ back once the user is signed in.
 #import "Common.h"
 
 static NSString *const kExplainedKey = @"daypatch.handoffExplained";
-static NSString *const kHandoffURL = @"daypatch://handoff";
+static NSString *const kHandoffURL = @"diaplus://handoff";
 static const NSInteger kItemTag = 0x44505048;   // 'DPPH'
 
 @interface TweakHandoff : NSObject
@@ -18,8 +18,8 @@ static const NSInteger kItemTag = 0x44505048;   // 'DPPH'
     NSURL *url = [NSURL URLWithString:kHandoffURL];
     if (![NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:url]) {
         NSAlert *a = [NSAlert new];
-        a.messageText = @"DayPatch isn't installed";
-        a.informativeText = @"The handoff to the original Dia is done by the DayPatch app. Install it, then try again.";
+        a.messageText = @"DiaPlus isn't installed";
+        a.informativeText = @"The handoff to the original Dia is done by the DiaPlus app. Install it, then try again.";
         [a runModal];
         return;
     }
@@ -27,8 +27,8 @@ static const NSInteger kItemTag = 0x44505048;   // 'DPPH'
         NSAlert *a = [NSAlert new];
         a.messageText = @"Use passkeys in the original Dia?";
         a.informativeText = @"Apple only lets Dia's own, unmodified app use passkeys from Apple Passwords. "
-                            @"Dia ✦ will quit and the original Dia will open with your tabs. "
-                            @"Sign in there, then click Back to Dia ✦.";
+                            @"Dia+ will quit and the original Dia will open with your tabs. "
+                            @"Sign in there, then click Back to Dia+.";
         [a addButtonWithTitle:@"Continue"];
         [a addButtonWithTitle:@"Cancel"];
         a.showsSuppressionButton = YES;
@@ -37,7 +37,7 @@ static const NSInteger kItemTag = 0x44505048;   // 'DPPH'
         if (a.suppressionButton.state == NSControlStateValueOn) [TweakSettings setBool:YES forKey:kExplainedKey];
     }
     [NSWorkspace.sharedWorkspace openURL:url];
-    // DayPatch waits for Dia ✦ to exit (Chromium locks the profile) before opening the original.
+    // DiaPlus waits for Dia+ to exit (Chromium locks the profile) before opening the original.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [NSApp terminate:nil];
     });

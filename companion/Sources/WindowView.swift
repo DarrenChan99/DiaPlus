@@ -1,5 +1,5 @@
-// The DayPatch window: status, feature health and settings in one place. Opens when
-// you launch DayPatch from Applications (and from the menu bar item).
+// The DiaPlus window: status, feature health and settings in one place. Opens when
+// you launch DiaPlus from Applications (and from the menu bar item).
 import SwiftUI
 
 struct DayPatchWindowView: View {
@@ -27,7 +27,7 @@ struct DayPatchWindowView: View {
         HStack(spacing: 14) {
             Image(nsImage: DayPatchIcon.appIcon(size: 128)).resizable().frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 3) {
-                Text("DayPatch").font(.system(size: 20, weight: .semibold))
+                Text("DiaPlus").font(.system(size: 20, weight: .semibold))
                 HStack(spacing: 6) {
                     Circle().fill(dotColor).frame(width: 7, height: 7)
                     Text(c.busy ?? c.attention ?? (c.status.isUpToDate ? "Everything's up to date" : c.statusLine))
@@ -87,7 +87,7 @@ struct DayPatchWindowView: View {
     @ViewBuilder private var updateRows: some View {
         row {
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.selfUpdate.map { "DayPatch \($0.version) is available" } ?? "DayPatch \(SelfUpdater.currentVersion)")
+                Text(c.selfUpdate.map { "DiaPlus \($0.version) is available" } ?? "DiaPlus \(SelfUpdater.currentVersion)")
                 Text(c.selfUpdateChecking ? "Checking GitHub…" : (c.selfUpdateResult ?? "Updates come from GitHub Releases and are signature-checked."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -103,8 +103,8 @@ struct DayPatchWindowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Dia updates itself")
                 Text(c.updateHint ?? (c.patchInPlace
-                     ? "Use Dia ▸ Check for Updates in \(PatchEngine.appName). If that fails, Update Dia… opens the original to update; DayPatch re-patches after."
-                     : "Open the regular Dia and use its own updater. DayPatch re-patches when Dia changes."))
+                     ? "Use Dia ▸ Check for Updates in \(PatchEngine.appName). If that fails, Update Dia… opens the original to update; DiaPlus re-patches after."
+                     : "Open the regular Dia and use its own updater. DiaPlus re-patches when Dia changes."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         } trailing: {
@@ -147,7 +147,7 @@ struct DayPatchWindowView: View {
     @ViewBuilder private var settingsRows: some View {
         row { Text("Patch automatically") } trailing: { Toggle("", isOn: $c.autoRepatch).labelsHidden().toggleStyle(.switch).controlSize(.small) }
         Divider().padding(.leading, 14)
-        row { Text("Update DayPatch automatically") } trailing: { Toggle("", isOn: $c.autoUpdateSelf).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+        row { Text("Update DiaPlus automatically") } trailing: { Toggle("", isOn: $c.autoUpdateSelf).labelsHidden().toggleStyle(.switch).controlSize(.small) }
         Divider().padding(.leading, 14)
         row {
             VStack(alignment: .leading, spacing: 2) {
@@ -168,9 +168,9 @@ struct DayPatchWindowView: View {
 
     private var modeDetail: String {
         switch c.menuBarMode {
-        case .always: return "DayPatch stays in the menu bar."
+        case .always: return "DiaPlus stays in the menu bar."
         case .whenNeeded: return "Works in the background; the icon appears only when something needs you."
-        case .never: return "Works in the background and sends notifications. Open DayPatch to see this window."
+        case .never: return "Works in the background and sends notifications. Open DiaPlus to see this window."
         }
     }
 
@@ -178,13 +178,13 @@ struct DayPatchWindowView: View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
-                    Text("DayPatch \(c.engine.patchVersion) ·").foregroundStyle(.secondary)
+                    Text("DiaPlus \(c.engine.patchVersion) ·").foregroundStyle(.secondary)
                     Link("GitHub", destination: URL(string: "https://github.com/\(SelfUpdater.repo)")!)
                 }
                 Text("Unofficial · not affiliated with The Browser Company").foregroundStyle(.tertiary)
             }
             Spacer()
-            Button("Quit DayPatch") { NSApp.terminate(nil) }
+            Button("Quit DiaPlus") { NSApp.terminate(nil) }
         }
         .controlSize(.small)
     }

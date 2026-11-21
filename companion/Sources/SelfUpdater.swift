@@ -1,7 +1,7 @@
-// Updates DayPatch itself from the project's GitHub Releases.
+// Updates DiaPlus itself from the project's GitHub Releases.
 //
-// Each release carries DayPatch.zip and DayPatch.zip.sig, an ed25519 signature made in
-// CI with a key that only exists as a GitHub secret. DayPatch installs an update only
+// Each release carries DiaPlus.zip and DiaPlus.zip.sig, an ed25519 signature made in
+// CI with a key that only exists as a GitHub secret. DiaPlus installs an update only
 // if the signature matches the public key built into it (Info.plist
 // DayPatchUpdatePublicKey), so a tampered release or download is rejected.
 import AppKit
@@ -18,16 +18,16 @@ enum SelfUpdateError: LocalizedError {
     case noKey, feed(String), verify(String), install(String)
     var errorDescription: String? {
         switch self {
-        case .noKey: return "This build of DayPatch can't verify updates (no update key)."
-        case .feed(let s): return "Couldn't check for DayPatch updates: \(s)"
-        case .verify(let s): return "DayPatch update didn't verify: \(s)"
-        case .install(let s): return "Couldn't install the DayPatch update: \(s)"
+        case .noKey: return "This build of DiaPlus can't verify updates (no update key)."
+        case .feed(let s): return "Couldn't check for DiaPlus updates: \(s)"
+        case .verify(let s): return "DiaPlus update didn't verify: \(s)"
+        case .install(let s): return "Couldn't install the DiaPlus update: \(s)"
         }
     }
 }
 
 enum SelfUpdater {
-    static var repo: String { Bundle.main.object(forInfoDictionaryKey: "DayPatchRepo") as? String ?? "TA3/daypatch" }
+    static var repo: String { Bundle.main.object(forInfoDictionaryKey: "DayPatchRepo") as? String ?? "DarrenChan99/DiaPlus" }
     static var publicKey: String? {
         (Bundle.main.object(forInfoDictionaryKey: "DayPatchUpdatePublicKey") as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -50,7 +50,7 @@ enum SelfUpdater {
     /// The latest release if it's newer than this build, else nil.
     static func latest() async throws -> DayPatchRelease? {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
-        req.setValue("DayPatch/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("DiaPlus/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -64,11 +64,11 @@ enum SelfUpdater {
         func asset(_ name: String) -> URL? {
             (assets.first { $0["name"] as? String == name }?["browser_download_url"] as? String).flatMap(URL.init(string:))
         }
-        guard let zip = asset("DayPatch.zip"), let sig = asset("DayPatch.zip.sig") else { throw SelfUpdateError.feed("release \(tag) has no signed DayPatch.zip") }
+        guard let zip = asset("DiaPlus.zip"), let sig = asset("DiaPlus.zip.sig") else { throw SelfUpdateError.feed("release \(tag) has no signed DiaPlus.zip") }
         return DayPatchRelease(version: version, zip: zip, signature: sig, notesURL: (j["html_url"] as? String).flatMap(URL.init(string:)))
     }
 
-    /// Downloads, verifies and swaps in the new DayPatch.app. The caller relaunches.
+    /// Downloads, verifies and swaps in the new DiaPlus.app. The caller relaunches.
     static func install(_ r: DayPatchRelease) async throws {
         guard let keyB64 = publicKey, let keyData = Data(base64Encoded: keyB64),
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData) else { throw SelfUpdateError.noKey }
@@ -78,8 +78,8 @@ enum SelfUpdater {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
-        let zip = try await download(r.zip, to: work.appendingPathComponent("DayPatch.zip"))
-        let sigText = try String(contentsOf: try await download(r.signature, to: work.appendingPathComponent("DayPatch.zip.sig")), encoding: .utf8)
+        let zip = try await download(r.zip, to: work.appendingPathComponent("DiaPlus.zip"))
+        let sigText = try String(contentsOf: try await download(r.signature, to: work.appendingPathComponent("DiaPlus.zip.sig")), encoding: .utf8)
         guard let sig = Data(base64Encoded: sigText.trimmingCharacters(in: .whitespacesAndNewlines)),
               key.isValidSignature(sig, for: try Data(contentsOf: zip, options: .mappedIfSafe)) else {
             throw SelfUpdateError.verify("signature doesn't match")
@@ -87,7 +87,7 @@ enum SelfUpdater {
 
         let unpack = work.appendingPathComponent("unpacked")
         try PatchEngine(resources: Bundle.main.resourceURL!).run("/usr/bin/ditto", ["-x", "-k", zip.path, unpack.path], "Unzipping")
-        let app = unpack.appendingPathComponent("DayPatch.app")
+        let app = unpack.appendingPathComponent("DiaPlus.app")
         guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               info["CFBundleShortVersionString"] as? String == r.version else {
@@ -106,7 +106,7 @@ enum SelfUpdater {
         }
     }
 
-    /// Starts the newly installed DayPatch after this process exits.
+    /// Starts the newly installed DiaPlus after this process exits.
     static func relaunch(arguments: [String] = []) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -118,7 +118,7 @@ enum SelfUpdater {
 
     private static func download(_ url: URL, to dest: URL) async throws -> URL {
         var req = URLRequest(url: url)
-        req.setValue("DayPatch/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("DiaPlus/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         let (tmp, resp) = try await URLSession.shared.download(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw SelfUpdateError.install("download failed") }
         try? FileManager.default.removeItem(at: dest)

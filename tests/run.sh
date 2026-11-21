@@ -12,7 +12,7 @@ clang -dynamiclib -arch arm64 -fobjc-arc -O2 -Wall -Werror -Wno-unused-function 
     -framework AppKit -framework QuartzCore -lsqlite3 -DDAYPATCH_VERSION="\"test\"" \
     -o "$WORK/daypatch.dylib" "$ROOT"/src/*.m
 pass "daypatch.dylib builds"
-swiftc -O -swift-version 5 -module-name DayPatch -target arm64-apple-macos14 -o "$WORK/DayPatch" "$ROOT"/companion/Sources/*.swift
+swiftc -O -swift-version 5 -module-name DiaPlus -target arm64-apple-macos14 -o "$WORK/DiaPlus" "$ROOT"/companion/Sources/*.swift
 pass "companion builds"
 
 # 2. insert-dylib adds a weak load command and the binary still runs.
@@ -30,7 +30,7 @@ pass "insert-dylib: weak load command added once, binary still launches"
 # 3. Update signatures: sign, verify, and reject a tampered file.
 PUB="$(swift "$ROOT/tools/update-key.swift" generate "$WORK/key")"
 echo "payload" > "$WORK/file"
-DAYPATCH_UPDATE_PRIVATE_KEY="$(cat "$WORK/key")" swift "$ROOT/tools/update-key.swift" sign "$WORK/file" > "$WORK/file.sig"
+DIAPLUS_UPDATE_PRIVATE_KEY="$(cat "$WORK/key")" swift "$ROOT/tools/update-key.swift" sign "$WORK/file" > "$WORK/file.sig"
 swift "$ROOT/tools/update-key.swift" verify "$WORK/file" "$WORK/file.sig" "$PUB" | grep -q OK
 echo "tampered" > "$WORK/file"
 if swift "$ROOT/tools/update-key.swift" verify "$WORK/file" "$WORK/file.sig" "$PUB" 2>/dev/null; then echo "FAIL tampered file verified"; exit 1; fi

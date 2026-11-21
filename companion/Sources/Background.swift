@@ -1,17 +1,17 @@
 // Background mode: no menu bar icon, no running app. A launchd job runs
-// `DayPatch --background-check` when Dia changes (e.g. it updated itself), every 30
-// minutes, and right after Dia ✦ quits (the patch kicks the job). Each run
+// `DiaPlus --background-check` when Dia changes (e.g. it updated itself), every 30
+// minutes, and right after Dia+ quits (the patch kicks the job). Each run
 // re-patches if needed and exits.
 import AppKit
 import UserNotifications
 
 enum BackgroundAgent {
-    static let label = "dev.ta3.daypatch.watch"
+    static let label = "io.github.darrenchan99.diaplus.watch"
     static var plist: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
     static var isInstalled: Bool { FileManager.default.fileExists(atPath: plist.path) }
-    /// False once DayPatch has moved since the job was written.
+    /// False once DiaPlus has moved since the job was written.
     static var pointsHere: Bool { (NSDictionary(contentsOf: plist)?["ProgramArguments"] as? [String])?.first == Bundle.main.executablePath }
     private static var domain: String { "gui/\(getuid())" }
 
@@ -55,7 +55,7 @@ func runBackgroundCheck() async {
     let engine = PatchEngine(resources: Bundle.main.resourceURL!)
     let autoRepatch = Prefs.autoRepatch
 
-    // Kicked as Dia ✦ quits: give it a moment to finish exiting.
+    // Kicked as Dia+ quits: give it a moment to finish exiting.
     for _ in 0..<30 where PatchEngine.patchedIsRunning { try? await Task.sleep(nanoseconds: 500_000_000) }
 
     if case .needsPatch(let why) = engine.status().state, autoRepatch, !PatchEngine.patchedIsRunning {
@@ -68,7 +68,7 @@ func runBackgroundCheck() async {
         }
     }
 
-    // DayPatch's own updates: at most once a day.
+    // DiaPlus's own updates: at most once a day.
     if Date().timeIntervalSince1970 - Prefs.lastSelfUpdateCheck > 24 * 3600, let r = try? await SelfUpdater.latest() {
         Prefs.lastSelfUpdateCheck = Date().timeIntervalSince1970
         Prefs.availableSelfVersion = r.version
@@ -76,10 +76,10 @@ func runBackgroundCheck() async {
             do {
                 try await SelfUpdater.install(r)
                 Prefs.availableSelfVersion = nil
-                await notify("DayPatch updated to \(r.version)", "\(PatchEngine.appName) will be re-patched with it.")
-                return   // the new DayPatch re-patches on its next run
+                await notify("DiaPlus updated to \(r.version)", "\(PatchEngine.appName) will be re-patched with it.")
+                return   // the new DiaPlus re-patches on its next run
             } catch {
-                await notify("Couldn't update DayPatch", error.localizedDescription)
+                await notify("Couldn't update DiaPlus", error.localizedDescription)
             }
         }
     } else if Date().timeIntervalSince1970 - Prefs.lastSelfUpdateCheck > 24 * 3600 {

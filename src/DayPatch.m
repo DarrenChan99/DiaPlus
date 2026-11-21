@@ -27,7 +27,7 @@ static void installKeyMonitor(void) {
     }];
 }
 
-// The app menu shows "Dia ✦". CFBundleName stays "Dia" (it names the profile folder),
+// The app menu shows "Dia+". CFBundleName stays "Dia" (it names the profile folder),
 // so the title is set here instead.
 static void showPatchedName(void) {
     NSMenu *appMenu = NSApp.mainMenu.itemArray.firstObject.submenu;

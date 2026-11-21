@@ -17,11 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tests
         run: ./tests/run.sh
-      - name: Build DayPatch.app
+      - name: Build DiaPlus.app
         run: ./companion/build.sh --no-install
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: DayPatch-${{ github.sha }}
-          path: build/DayPatch.app
+          name: DiaPlus-${{ github.sha }}
+          path: build/DiaPlus.app
           retention-days: 7

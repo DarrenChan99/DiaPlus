@@ -3,13 +3,13 @@
 import Foundation
 
 enum LoginItem {
-    static let label = "dev.ta3.daypatch"
+    static let label = "io.github.darrenchan99.diaplus"
     static var plist: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
 
     static var isEnabled: Bool { FileManager.default.fileExists(atPath: plist.path) }
-    /// False once DayPatch has moved since the login item was written.
+    /// False once DiaPlus has moved since the login item was written.
     static var pointsHere: Bool { (NSDictionary(contentsOf: plist)?["ProgramArguments"] as? [String])?.contains(Bundle.main.bundlePath) == true }
 
     static func set(_ on: Bool) {
