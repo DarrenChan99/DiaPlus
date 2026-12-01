@@ -73,6 +73,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     NSArray<TweakItem *> *_pages;
     NSArray<TweakItem *> *_tabs;
     NSArray<TweakItem *> *_bookmarks;
+    NSArray<TweakItem *> *_barBookmarks;   // the top bar's, in bar order: shown before typing
     NSString *_searchTemplate;
     NSString *_activeURL;
     dispatch_queue_t _queue;
@@ -93,6 +94,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     _pages = [self loadPages];
     _tabs = [self loadTabs];
     _bookmarks = [self loadBookmarks];
+    _barBookmarks = [_bookmarks filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"onBar == YES"]];
     _searchTemplate = [self loadSearchTemplate];
     _activeURL = TweakURLForWindow(window);
     [_icons removeAllObjects];   // drop remembered misses: sites may have icons by now
@@ -208,12 +210,14 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     NSData *data = [NSData dataWithContentsOfFile:[profileDir() stringByAppendingPathComponent:@"Bookmarks"]];
     NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     NSMutableArray *out = [NSMutableArray array];
+    __block BOOL onBar = NO;
     __block void (^walk)(NSDictionary *) = nil;
     void (^__block __weak weakWalk)(NSDictionary *);
     weakWalk = walk = ^(NSDictionary *node) {
         if ([node[@"type"] isEqual:@"url"] && [node[@"url"] isKindOfClass:NSString.class]) {
             TweakItem *it = [TweakItem new];
             it.kind = TweakItemBookmark;
+            it.onBar = onBar;
             it.title = node[@"name"];
             it.url = node[@"url"];
             it.detail = node[@"url"];
@@ -223,7 +227,12 @@ NSString *TweakShortcutString(NSMenuItem *item) {
         }
         for (NSDictionary *c in node[@"children"]) if ([c isKindOfClass:NSDictionary.class]) weakWalk(c);
     };
-    for (NSDictionary *root in [json[@"roots"] allValues]) if ([root isKindOfClass:NSDictionary.class]) walk(root);
+    NSDictionary *roots = [json[@"roots"] isKindOfClass:NSDictionary.class] ? json[@"roots"] : nil;
+    for (NSString *key in roots) {
+        if (![roots[key] isKindOfClass:NSDictionary.class]) continue;
+        onBar = [key isEqualToString:@"bookmark_bar"];
+        walk(roots[key]);
+    }
     walk = nil;
     return out;
 }
@@ -331,9 +340,9 @@ static NSString *likeEscape(NSString *s) {
     NSString *q = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].lowercaseString;
     NSUInteger gen = ++_generation;
     if (!q.length) {
-        // Empty: open tabs, most recent first, like Arc.
+        // Empty: the top bar's bookmarks (bar order), then open tabs, most recent first.
         NSArray *tabs = [_tabs subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)8, _tabs.count))];
-        done(tabs);
+        done([_barBookmarks arrayByAddingObjectsFromArray:tabs]);
         return;
     }
     NSArray *words = [q componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];

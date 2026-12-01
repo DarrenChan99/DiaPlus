@@ -22,6 +22,7 @@ typedef NS_ENUM(NSInteger, TweakItemKind) {
 @property (nonatomic, copy) NSString *windowId;
 @property (nonatomic) double score;
 @property (nonatomic) double frecency;            // history/bookmark/tab prior
+@property (nonatomic) BOOL onBar;                  // bookmark on the top bar
 @end
 
 @interface TweakCommandSources : NSObject
