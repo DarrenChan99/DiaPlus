@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       HAS_DEVELOPER_ID: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
     steps:
@@ -58,6 +58,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN"
           IDENTITY="Developer ID Application"
           codesign -f -s "$IDENTITY" --options runtime --timestamp build/DiaPlus.app/Contents/Resources/daypatch.dylib
+          codesign -f -s "$IDENTITY" --options runtime --timestamp build/DiaPlus.app/Contents/Helpers/diaplus-agent
           codesign -f -s "$IDENTITY" --options runtime --timestamp build/DiaPlus.app
           ditto -c -k --keepParent build/DiaPlus.app "$RUNNER_TEMP/notarize.zip"
           xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait

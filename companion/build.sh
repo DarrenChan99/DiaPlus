@@ -32,6 +32,19 @@ swiftc -O -swift-version 5 -module-name DiaPlus -target arm64-apple-macos14 \
 
 "$OUT/Contents/MacOS/DiaPlus" --make-icon "$OUT/Contents/Resources"
 
+# The on-device AI helper (needs macOS 26 + Xcode's metal compiler; AgentService skips it when absent).
+if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]]; then
+    AGENT_OUT="$("$ROOT/agent/build.sh")"
+    mkdir -p "$OUT/Contents/Helpers"
+    cp "$(sed -n 1p <<<"$AGENT_OUT")" "$OUT/Contents/Helpers/diaplus-agent"
+    # MLX looks for ../Resources/<SwiftPM bundle>/Contents/Resources/default.metallib from its binary
+    # (a metallib next to the binary would break the app's code signature).
+    KERNELS="$OUT/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
+    mkdir -p "$KERNELS"
+    cp "$(sed -n 2p <<<"$AGENT_OUT")" "$KERNELS/default.metallib"
+    codesign -f -s - --options runtime "$OUT/Contents/Helpers/diaplus-agent"
+fi
+
 cat > "$OUT/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
