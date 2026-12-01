@@ -56,6 +56,7 @@ static void previousProfile(NSWindow *w) { stepProfile(w, -1, NO); }
 static void moveTabToNextProfile(NSWindow *w) { stepProfile(w, 1, YES); }
 static void sortTabs(NSWindow *w) { TweakTabsSortByDomain(w); }
 static void groupTabs(NSWindow *w) { TweakTabsGroupByDomain(w); }
+static void organizeTabs(NSWindow *w) { TweakAgentOrganize(w); }
 
 static NSDictionary *shortcut(unsigned short code, NSEventModifierFlags mods, NSString *chars) {
     return @{@"keyCode": @(code), @"mods": @(mods), @"chars": chars};
@@ -71,6 +72,8 @@ NSArray<NSDictionary *> *TweakShortcutActions(void) {
               @"run": [NSValue valueWithPointer:sortTabs], @"default": shortcut(kVK_ANSI_S, co, @"s")},
             @{@"id": @"groupTabs", @"title": @"Group tabs by domain", @"detail": @"Puts tabs from the same site (two or more) into a group named after it.",
               @"run": [NSValue valueWithPointer:groupTabs], @"default": shortcut(kVK_ANSI_G, co, @"g")},
+            @{@"id": @"organizeTabs", @"title": @"Organize tabs with AI", @"detail": @"Sorts loose tabs into groups by topic, on this Mac. Needs AI Tabs turned on below.",
+              @"run": [NSValue valueWithPointer:organizeTabs], @"default": shortcut(kVK_ANSI_A, co, @"a")},
             @{@"id": @"nextProfile", @"title": @"Next profile",
               @"run": [NSValue valueWithPointer:nextProfile], @"default": shortcut(kVK_RightArrow, co, @"→")},
             @{@"id": @"previousProfile", @"title": @"Previous profile",

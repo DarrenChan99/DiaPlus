@@ -195,6 +195,15 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
                                        control:_profileNumberPopup key:TweakKeyProfileNumberMods]];
     NSView *shortcutsGroup = [self groupWithRows:shortcutRows];
 
+    NSButton *editPrefs = [NSButton buttonWithTitle:@"Edit…" target:self action:@selector(editTabPreferences:)];
+    editPrefs.controlSize = NSControlSizeSmall;
+    editPrefs.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    NSView *aiGroup = [self groupWithRows:@[
+        [self rowWithTitle:@"Organize tabs with AI" detail:@"Adds “Organize Tabs with AI” (⌃⌥A) to sort loose tabs into groups by topic. Runs a local model on this Mac; nothing leaves it. Pinned tabs, the current tab and existing groups stay put." control:[self switchForKey:TweakKeyAITabs] key:TweakKeyAITabs],
+        [self rowWithTitle:@"Place new tabs" detail:@"A tab you open joins a matching group once you switch away from it." control:[self switchForKey:TweakKeyAITabsAutoPlace] key:TweakKeyAITabsAutoPlace],
+        [self rowWithTitle:@"Tab preferences" detail:@"Your groups, what belongs in each, and rules, in plain text." control:editPrefs key:@"aiTabsPrefs"],
+    ]];
+
     NSView *privacyGroup = [self groupWithRows:@[
         [self rowWithTitle:@"Hide AI features" detail:@"Chat menus and shortcuts, Chats in the sidebar, the Chat button, \u201cChat with this tab\u201d on tab previews, \u201cAdd tabs or files\u201d, and page content extraction." control:[self switchForKey:TweakKeyHideAI] key:TweakKeyHideAI],
         [self rowWithTitle:@"Block AI services" detail:@"Dia's AI endpoints (chat, AI search, artifacts) and Google's Gemini API. Hover for the full list." control:[self switchForKey:TweakKeyBlockAI] key:TweakKeyBlockAI],
@@ -224,6 +233,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
         [self label:@"URL bar" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], urlGroup,
         [self label:@"Sidebar URL bar" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], sidebarGroup,
         [self label:@"Shortcuts" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], shortcutsGroup,
+        [self label:@"AI Tabs" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], aiGroup,
         [self label:@"Privacy" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], privacyGroup, _blockedLabel,
         [self label:@"Performance" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], perfGroup, perfNote,
         footer,
@@ -234,6 +244,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     [stack setCustomSpacing:20 afterView:urlGroup];
     [stack setCustomSpacing:20 afterView:sidebarGroup];
     [stack setCustomSpacing:20 afterView:shortcutsGroup];
+    [stack setCustomSpacing:20 afterView:aiGroup];
     [stack setCustomSpacing:20 afterView:_blockedLabel];
     [stack setCustomSpacing:14 afterView:perfNote];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -257,6 +268,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
         [urlGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [sidebarGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [shortcutsGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [aiGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [privacyGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [perfGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [footer.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
@@ -313,6 +325,9 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     }
     [self.profileNumberPopup selectItemWithTag:TweakProfileNumberMods()];
     [self setRow:TweakKeyProfileNumberMods enabled:shortcuts];
+    BOOL ai = [TweakSettings boolForKey:TweakKeyAITabs];
+    [self setRow:TweakKeyAITabsAutoPlace enabled:ai];
+    [self setRow:@"aiTabsPrefs" enabled:ai];
 }
 
 - (void)modeChanged:(NSPopUpButton *)p { [TweakSettings setURLBarMode:p.selectedTag]; }
@@ -328,6 +343,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     [NSUserDefaults.standardUserDefaults setInteger:p.selectedTag forKey:TweakKeyProfileNumberMods];
     [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
 }
+- (void)editTabPreferences:(id)sender { TweakAgentEditPreferences(); }
 - (void)switchChanged:(NSSwitch *)s { [TweakSettings setBool:s.state == NSControlStateValueOn forKey:s.identifier]; }
 
 @end

@@ -109,3 +109,14 @@ void TweakTabsInstall(void);   // call before main()
 BOOL TweakTabsAvailable(void);
 void TweakTabsSortByDomain(NSWindow *window);
 void TweakTabsGroupByDomain(NSWindow *window);
+// request: {"tabs":[{id,title,host,path}], "groups":[{title,count}]}; apply runs the agent's actions.
+typedef void (^TweakTabsSnapshotBlock)(NSDictionary *request, void (^apply)(NSArray *actions));
+void TweakTabsSnapshot(NSWindow *window, NSSet<NSNumber *> *only, TweakTabsSnapshotBlock body);
+
+// Local AI agent (Agent.m): talks to diaplus-agent over ~/Library/Application Support/diaplus/agent.sock.
+extern NSString *const TweakKeyAITabs;
+extern NSString *const TweakKeyAITabsAutoPlace;
+void TweakAgentInstall(void);
+void TweakAgentOrganize(NSWindow *window);     // "Organize Tabs with AI"
+void TweakAgentTabCreated(id webContents);     // from Tabs.m: maybe place it once it settles
+void TweakAgentEditPreferences(void);

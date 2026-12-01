@@ -36,7 +36,12 @@ echo "tampered" > "$WORK/file"
 if swift "$ROOT/tools/update-key.swift" verify "$WORK/file" "$WORK/file.sig" "$PUB" 2>/dev/null; then echo "FAIL tampered file verified"; exit 1; fi
 pass "update signatures verify and reject tampering"
 
-# 4. Nothing of Dia's is in the repository.
+# 4. The on-device agent builds and its output validation holds (macOS 26 + Xcode metal compiler).
+AGENT="$("$ROOT/agent/build.sh" | head -1)"
+"$AGENT" --selftest >/dev/null
+pass "diaplus-agent builds and passes --selftest"
+
+# 5. Nothing of Dia's is in the repository.
 if find "$ROOT" -path "$ROOT/build" -prune -o \( -name '*.icns' -o -name '*.car' -o -name 'Dia.app' \) -print | grep -q .; then
     echo "FAIL Dia assets found in the repository"; exit 1
 fi

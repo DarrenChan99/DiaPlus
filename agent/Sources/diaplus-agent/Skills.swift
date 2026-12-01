@@ -24,6 +24,8 @@ let skills: [String: Skill] = [
         let plan = try await askModel(prefs: prefs, req: req)
         return validate(plan, req, prefNames: Prefs.groupNames(prefs))
     },
+    // Seeds tab-preferences.md so the dylib's "Edit Tab Preferences…" has a file to open.
+    "prefs": { _ in _ = Prefs.load(); return [] },
     // One new tab → an existing group, or nothing. Never creates a group for one tab.
     "place": { req in
         guard !req.tabs.isEmpty, !(req.groups ?? []).isEmpty else { return [] }

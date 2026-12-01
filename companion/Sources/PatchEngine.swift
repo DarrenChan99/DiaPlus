@@ -236,6 +236,7 @@ final class PatchEngine: Sendable {
             try Self.swapIn(staging, at: target)
             Self.restoredByUser = false
         }
+        AgentService.install()
     }
 
     /// Puts the untouched original Dia back (in place mode). DiaPlus then leaves it
@@ -257,6 +258,7 @@ final class PatchEngine: Sendable {
             try Self.swapIn(staging, at: Self.source)
             Self.restoredByUser = true
         }
+        AgentService.uninstall()
     }
 
     /// In place → copy: put the original Dia back, then build the copy.

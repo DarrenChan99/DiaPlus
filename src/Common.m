@@ -41,6 +41,8 @@ NSString *const TweakKeyTopBarWhenSidebarHidden = @"daypatch.topBarWhenSidebarHi
         TweakKeyRendererLimit: @0,
         TweakKeyNewTabPalette: @YES,
         TweakKeyCommandBarStyle: @(TweakCommandBarStyleNative),
+        TweakKeyAITabs: @NO,
+        TweakKeyAITabsAutoPlace: @YES,
     }];
 }
 
