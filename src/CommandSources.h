@@ -22,12 +22,13 @@ typedef NS_ENUM(NSInteger, TweakItemKind) {
 @property (nonatomic, copy) NSString *windowId;
 @property (nonatomic) double score;
 @property (nonatomic) double frecency;            // history/bookmark/tab prior
-@property (nonatomic) BOOL onBar;                  // bookmark on the top bar
 @end
 
 @interface TweakCommandSources : NSObject
 // Snapshot of commands, tabs, bookmarks taken when the bar opens.
 - (void)prepareForWindow:(NSWindow *)window;
+// The bookmarks bar's nodes, raw from Chromium's Bookmarks JSON: {type: url|folder, name, url, children}.
+@property (nonatomic, readonly) NSArray<NSDictionary *> *barNodes;
 // Ranked results for a query. History is queried off the main thread; `done` runs on main.
 - (void)query:(NSString *)text done:(void (^)(NSArray<TweakItem *> *items))done;
 // The site to complete inline for `text`, if any ("git" -> "github.com", "home" ->

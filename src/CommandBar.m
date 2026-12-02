@@ -175,6 +175,194 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
 
 @end
 
+#pragma mark - Bookmarks bar
+
+// The profile's bookmarks bar as one row of chips under the field. A link opens in a new
+// tab on one click; a folder opens a menu (subfolders nest). Swipe or scroll to see the rest.
+static const CGFloat kStripHeight = 44;
+static const CGFloat kChipHeight = 30;
+
+@protocol TweakBookmarkStripDelegate
+- (void)openBookmark:(NSString *)url;
+- (NSImage *)faviconFor:(NSString *)url;
+@end
+
+@interface TweakBookmarkStrip : NSView
+@property (nonatomic, copy) NSArray<NSDictionary *> *nodes;
+@property (nonatomic, weak) id<TweakBookmarkStripDelegate> delegate;
+@property (nonatomic, readonly) CGFloat contentWidth;
+@end
+
+@implementation TweakBookmarkStrip {
+    NSArray<NSValue *> *_rects;   // chip rects for nodes[0..n)
+    NSInteger _hover;
+}
+
+static BOOL isFolder(NSDictionary *n) { return [n[@"type"] isEqual:@"folder"]; }
+static BOOL isLink(NSDictionary *n) { return [n[@"type"] isEqual:@"url"] && [n[@"url"] isKindOfClass:NSString.class]; }
+static NSString *nodeName(NSDictionary *n) {
+    NSString *name = [n[@"name"] isKindOfClass:NSString.class] ? n[@"name"] : @"";
+    if (name.length || !isLink(n)) return name;
+    return [NSURL URLWithString:n[@"url"]].host ?: n[@"url"];
+}
+static NSArray<NSDictionary *> *children(NSDictionary *n) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (id c in [n[@"children"] isKindOfClass:NSArray.class] ? n[@"children"] : @[])
+        if ([c isKindOfClass:NSDictionary.class] && (isFolder(c) || isLink(c))) [out addObject:c];
+    return out;
+}
+
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+
+- (void)setNodes:(NSArray<NSDictionary *> *)nodes {
+    _nodes = children(@{@"children": nodes ?: @[]});
+    _hover = -1;
+    [self relayout];
+}
+
+- (NSDictionary *)titleAttrs {
+    NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
+    p.lineBreakMode = NSLineBreakByTruncatingTail;
+    return @{NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
+             NSForegroundColorAttributeName: NSColor.labelColor, NSParagraphStyleAttributeName: p};
+}
+
+- (CGFloat)chipWidth:(NSDictionary *)n {
+    NSString *name = nodeName(n);
+    CGFloat textW = name.length ? MIN(140, ceil([name sizeWithAttributes:self.titleAttrs].width)) + 6 : 0;
+    return 10 + 16 + textW + 10;
+}
+
+- (void)relayout {
+    CGFloat x = 14, y = (kStripHeight - kChipHeight) / 2, gap = 4;
+    NSMutableArray *rects = [NSMutableArray array];
+    for (NSDictionary *n in self.nodes) {
+        CGFloat w = [self chipWidth:n];
+        [rects addObject:[NSValue valueWithRect:NSMakeRect(x, y, w, kChipHeight)]];
+        x += w + gap;
+    }
+    _rects = rects;
+    _contentWidth = x - gap + 14;
+    self.needsDisplay = YES;
+}
+
+- (NSInteger)chipAt:(NSPoint)p {
+    for (NSUInteger i = 0; i < _rects.count; i++) if (NSPointInRect(p, _rects[i].rectValue)) return i;
+    return -1;
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *t in self.trackingAreas) [self removeTrackingArea:t];
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil]];
+}
+- (void)mouseMoved:(NSEvent *)e {
+    NSInteger h = [self chipAt:[self convertPoint:e.locationInWindow fromView:nil]];
+    if (h != _hover) { _hover = h; self.needsDisplay = YES; }
+    NSDictionary *n = h >= 0 ? self.nodes[h] : nil;
+    self.toolTip = n ? (isLink(n) ? [NSString stringWithFormat:@"%@\n%@", nodeName(n), n[@"url"]] : nodeName(n)) : nil;
+}
+- (void)mouseExited:(NSEvent *)e { _hover = -1; self.needsDisplay = YES; }
+
+- (void)mouseDown:(NSEvent *)e {
+    NSInteger i = [self chipAt:[self convertPoint:e.locationInWindow fromView:nil]];
+    if (i < 0) return;
+    NSRect r = _rects[i].rectValue;
+    NSDictionary *n = self.nodes[i];
+    if (isLink(n)) { [self.delegate openBookmark:n[@"url"]]; return; }
+    NSMenu *menu = [self menuFor:children(n)];
+    _hover = i;
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMinX(r), NSMaxY(r) + 4) inView:self];
+    _hover = -1;
+    self.needsDisplay = YES;
+}
+
+- (NSMenu *)menuFor:(NSArray<NSDictionary *> *)nodes {
+    NSMenu *menu = [NSMenu new];
+    menu.autoenablesItems = NO;
+    for (NSDictionary *n in nodes) {
+        NSString *title = nodeName(n);
+        NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:title.length ? title : @"Untitled" action:nil keyEquivalent:@""];
+        if (isFolder(n)) {
+            mi.image = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
+            mi.submenu = [self menuFor:children(n)];
+        } else {
+            mi.action = @selector(openFromMenu:);
+            mi.target = self;
+            mi.representedObject = n[@"url"];
+            mi.toolTip = n[@"url"];
+            NSImage *icon = [[self.delegate faviconFor:n[@"url"]] copy] ?: [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil];
+            icon.size = NSMakeSize(16, 16);
+            mi.image = icon;
+        }
+        [menu addItem:mi];
+    }
+    if (!nodes.count) {
+        NSMenuItem *empty = [[NSMenuItem alloc] initWithTitle:@"Empty" action:nil keyEquivalent:@""];
+        empty.enabled = NO;
+        [menu addItem:empty];
+    }
+    return menu;
+}
+
+- (void)openFromMenu:(NSMenuItem *)mi { [self.delegate openBookmark:mi.representedObject]; }
+
+- (void)drawRect:(NSRect)dirty {
+    NSDictionary *ta = self.titleAttrs;
+    for (NSUInteger i = 0; i < _rects.count; i++) {
+        NSRect r = _rects[i].rectValue;
+        if ((NSInteger)i == _hover) {
+            [dyn(1, 0.10, 0, 0.07) setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:r xRadius:8 yRadius:8] fill];
+        }
+        NSRect iconRect = NSMakeRect(NSMinX(r) + 10, NSMidY(r) - 8, 16, 16);
+        NSDictionary *n = self.nodes[i];
+        NSImage *icon = isLink(n) ? [self.delegate faviconFor:n[@"url"]] : nil;
+        if (icon) [icon drawInRect:iconRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        else [self drawSymbol:isFolder(n) ? @"folder" : @"globe" in:iconRect];
+        NSString *name = nodeName(n);
+        if (!name.length) continue;
+        CGFloat x = NSMaxX(iconRect) + 6, h = [name sizeWithAttributes:ta].height;
+        [name drawInRect:NSMakeRect(x, NSMidY(r) - h / 2, NSMaxX(r) - 10 - x, h) withAttributes:ta];
+    }
+}
+
+- (void)drawSymbol:(NSString *)name in:(NSRect)r {
+    NSImage *sym = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
+                    imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium]];
+    if (!sym) return;
+    NSImage *tinted = [NSImage imageWithSize:sym.size flipped:NO drawingHandler:^BOOL(NSRect dst) {
+        [sym drawInRect:dst];
+        [NSColor.secondaryLabelColor set];
+        NSRectFillUsingOperation(dst, NSCompositingOperationSourceAtop);
+        return YES;
+    }];
+    NSSize s = sym.size;
+    [tinted drawInRect:NSMakeRect(NSMidX(r) - s.width / 2, NSMidY(r) - s.height / 2, s.width, s.height)
+              fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+}
+
+@end
+
+// A mouse wheel scrolls vertically; turn that into horizontal for the one-row strip.
+// Trackpad swipes (precise deltas) go to NSScrollView as-is for momentum and bounce.
+@interface TweakHScrollView : NSScrollView
+@end
+
+@implementation TweakHScrollView
+- (void)scrollWheel:(NSEvent *)e {
+    if (e.hasPreciseScrollingDeltas || fabs(e.scrollingDeltaY) <= fabs(e.scrollingDeltaX)) { [super scrollWheel:e]; return; }
+    NSClipView *clip = self.contentView;
+    CGFloat maxX = MAX(0, NSWidth(self.documentView.frame) - NSWidth(clip.bounds));
+    NSPoint p = clip.bounds.origin;
+    p.x = MIN(maxX, MAX(0, p.x - e.scrollingDeltaY * self.horizontalLineScroll));
+    [clip scrollToPoint:p];
+    [self reflectScrolledClipView:clip];
+}
+@end
+
 #pragma mark - Panel
 
 @interface TweakCommandPanel : NSPanel
@@ -199,13 +387,15 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
 }
 @end
 
-@interface TweakCommandBar : NSObject <NSTextFieldDelegate, NSWindowDelegate, TweakResultsViewDelegate>
+@interface TweakCommandBar : NSObject <NSTextFieldDelegate, NSWindowDelegate, TweakResultsViewDelegate, TweakBookmarkStripDelegate>
 @property (nonatomic, strong) TweakCommandPanel *panel;
 @property (nonatomic, strong) NSVisualEffectView *background;
 @property (nonatomic, strong) NSTextField *field;
 @property (nonatomic, strong) NSImageView *fieldIcon;
 @property (nonatomic, strong) NSBox *divider;
 @property (nonatomic, strong) TweakResultsView *results;
+@property (nonatomic, strong) TweakBookmarkStrip *strip;
+@property (nonatomic, strong) NSScrollView *stripScroll;
 @property (nonatomic, strong) TweakCommandSources *sources;
 @property (nonatomic, weak) NSWindow *host;
 @property (nonatomic) TweakCommandBarMode mode;
@@ -279,6 +469,17 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
     _results = [[TweakResultsView alloc] initWithFrame:NSZeroRect];
     _results.delegate = self;
     [_background addSubview:_results];
+
+    _strip = [[TweakBookmarkStrip alloc] initWithFrame:NSZeroRect];
+    _strip.delegate = self;
+    _stripScroll = [[TweakHScrollView alloc] initWithFrame:NSZeroRect];
+    _stripScroll.drawsBackground = NO;
+    _stripScroll.hasHorizontalScroller = NO;   // swipe/wheel still scroll; no bar
+    _stripScroll.hasVerticalScroller = NO;
+    _stripScroll.horizontalScrollElasticity = NSScrollElasticityAllowed;
+    _stripScroll.verticalScrollElasticity = NSScrollElasticityNone;
+    _stripScroll.documentView = _strip;
+    [_background addSubview:_stripScroll];
     return self;
 }
 
@@ -298,6 +499,9 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
         self.background.layer.borderColor = dyn(1, 0.12, 0, 0.10).CGColor;
     }];
     [self.sources prepareForWindow:window];
+    self.strip.nodes = self.sources.barNodes;
+    [self.stripScroll.contentView scrollToPoint:NSZeroPoint];
+    [self.stripScroll reflectScrolledClipView:self.stripScroll.contentView];
 
     NSString *initial = @"";
     if (mode == TweakCommandBarCurrentTab) {
@@ -330,14 +534,18 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
     NSRect wf = w.frame;
     CGFloat width = MIN(kWidth, NSWidth(wf) - 80);
     CGFloat listH = rows ? rows * kRowHeight + kListInset * 2 : 0;
-    CGFloat height = kInputHeight + (rows ? 1 + listH : 0);
+    CGFloat stripH = self.strip.nodes.count ? kStripHeight : 0;
+    CGFloat height = kInputHeight + (rows || stripH ? 1 : 0) + stripH + listH;
     CGFloat top = NSMaxY(wf) - NSHeight(wf) * 0.20;  // about a fifth of the way down
     [self.panel setFrame:NSMakeRect(NSMidX(wf) - width / 2, top - height, width, height) display:YES];
 
     self.fieldIcon.frame = NSMakeRect(22, height - kInputHeight / 2 - 12, 24, 24);
     self.field.frame = NSMakeRect(58, height - kInputHeight / 2 - 15, width - 58 - 22, 30);
-    self.divider.hidden = rows == 0;
+    self.divider.hidden = rows == 0 && stripH == 0;
     self.divider.frame = NSMakeRect(0, height - kInputHeight - 1, width, 1);
+    self.stripScroll.hidden = stripH == 0;
+    self.stripScroll.frame = NSMakeRect(0, listH, width, stripH);
+    self.strip.frame = NSMakeRect(0, 0, MAX(self.strip.contentWidth, width), stripH);
     self.results.frame = NSMakeRect(0, 0, width, listH);
 }
 
@@ -482,6 +690,15 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
         }
     }
 }
+
+// Bookmarks always open in a new tab, whatever the mode, so the page you're on stays put.
+- (void)openBookmark:(NSString *)url {
+    NSWindow *w = self.host;
+    [self close];
+    if (url.length) TweakOpenInNewTab(w, url);
+}
+
+- (NSImage *)faviconFor:(NSString *)url { return [self.sources faviconFor:url]; }
 
 - (NSImage *)iconForItem:(TweakItem *)item {
     if (item.kind == TweakItemCommand || item.kind == TweakItemPage || item.kind == TweakItemSearch) return nil;
