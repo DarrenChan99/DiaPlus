@@ -18,6 +18,18 @@ Download `DiaPlus.zip` from [Releases](https://github.com/DarrenChan99/DiaPlus/r
 ~/Applications/DiaPlus.app/Contents/MacOS/DiaPlus --status
 ```
 
+### On a new Mac
+
+Needs Dia in `/Applications`, Xcode command line tools, and (for the on-device AI helper) macOS 26 + full Xcode for its `metal` compiler. Without those, the app still builds, just without AI Tabs.
+
+```sh
+git clone https://github.com/DarrenChan99/DiaPlus.git ~/DiaPlus && cd ~/DiaPlus
+./companion/build.sh --launch
+~/Applications/DiaPlus.app/Contents/MacOS/DiaPlus --patch
+```
+
+The AI model (a few GB) downloads on first use. To cut releases from that Mac too, copy `~/.config/diaplus/update-private-key` across privately (never commit it); see [docs/RELEASE.md](docs/RELEASE.md).
+
 ## Releasing
 
 1. One time: `./scripts/make-update-key.sh`, then run the `gh secret set` command it prints. Commit `companion/update-public-key.txt`.
