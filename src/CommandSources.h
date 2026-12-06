@@ -35,8 +35,11 @@ typedef NS_ENUM(NSInteger, TweakItemKind) {
 // "homeassistant.local:8123"), and in `url` the address it stands for, with its scheme.
 - (NSString *)completionFor:(NSString *)text inItems:(NSArray<TweakItem *> *)items url:(NSString **)url;
 - (NSString *)searchURLFor:(NSString *)text;
-+ (void)learnSiteIcons;   // keep a copy of recent sites' favicons (Chromium drops them)
++ (void)learnSiteIcons;   // keep a copy of recent sites' favicons (Chromium drops them), from the last-used profile
++ (void)learnSiteIconsIn:(NSString *)profileDir;
 - (NSImage *)faviconFor:(NSString *)url;  // cached; nil if unknown
 @end
 
 NSString *TweakShortcutString(NSMenuItem *item);
+// The Chromium profile folder of the space focused in `window` (nil: the last-used profile).
+NSString *TweakProfileDirFor(NSWindow *window);

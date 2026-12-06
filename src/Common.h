@@ -45,6 +45,32 @@ typedef NS_ENUM(NSInteger, TweakCommandBarStyle) {
     TweakCommandBarStyleNative = 2,    // daypatch's Arc-style command bar
 };
 
+// The DiaPlus command bar's look. Changes colors, material and corners only, never layout.
+extern NSString *const TweakKeyCommandBarTheme;
+typedef NS_ENUM(NSInteger, TweakCommandBarTheme) {
+    TweakCommandBarThemeClassic = 0,
+    TweakCommandBarThemeLiquidGlass = 1,  // macOS 26+; Classic below
+    TweakCommandBarThemeSolid = 2,
+    TweakCommandBarThemeDiaWarm = 3,
+};
+typedef NS_ENUM(NSInteger, TweakBarMaterial) { TweakBarMaterialVibrancy, TweakBarMaterialGlass, TweakBarMaterialNone };
+typedef struct {
+    TweakBarMaterial material;
+    NSColor *fill;          // over the material
+    NSColor *selection;     // selected row
+    NSColor *selectedText;  // text on the selected row
+    NSColor *hover;         // hovered bookmark chip
+    NSColor *tile;          // command tile, selected arrow chip
+    NSColor *onTile;        // symbol on a tile
+    NSColor *subtle;        // chrome:// page tile
+    NSColor *chip;          // unselected arrow chip
+    NSColor *border;
+    CGFloat radius;
+} TweakBarLook;
+TweakCommandBarTheme TweakCommandBarCurrentTheme(void);   // Liquid Glass falls back to Classic without NSGlassEffectView
+TweakBarLook TweakBarLookFor(TweakCommandBarTheme theme, BOOL dark);
+TweakBarLook TweakBarLookForView(NSView *view);           // current theme, view's appearance
+
 // Runtime helpers.
 NSView *TweakChildOfClass(NSView *parent, NSString *className);
 NSView *TweakDescendantOfClass(NSView *root, NSString *className);
@@ -53,6 +79,8 @@ Class TweakFindClass(NSString *prefix, NSString *suffix);
 // (the inherited one if cls didn't override sel).
 IMP TweakHook(Class cls, SEL sel, IMP imp);
 
+// Dia scripting bridge: the scripting window (DiaAppleScriptWindow) for a window, or nil.
+id TweakScriptWindowFor(NSWindow *window);
 // Dia scripting bridge: the active tab object for a window (DiaAppleScriptTab), or nil.
 id TweakActiveTabForWindow(NSWindow *window);
 NSString *TweakURLForWindow(NSWindow *window);

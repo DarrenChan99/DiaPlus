@@ -49,6 +49,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 @property (nonatomic, strong) NSTextField *blockedLabel;
 @property (nonatomic, strong) NSPopUpButton *rendererPopup;
 @property (nonatomic, strong) NSPopUpButton *commandBarPopup;
+@property (nonatomic, strong) NSPopUpButton *themePopup;
 @property (nonatomic, strong) NSPopUpButton *profileNumberPopup;
 @property (nonatomic, strong) NSMutableArray<TweakShortcutRecorder *> *recorders;
 @property (nonatomic, weak) NSScrollView *scroll;
@@ -162,9 +163,20 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     _commandBarPopup.target = self;
     _commandBarPopup.action = @selector(commandBarChanged:);
 
+    _themePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    NSMutableArray *themes = [@[@[@"Classic", @(TweakCommandBarThemeClassic)], @[@"Solid", @(TweakCommandBarThemeSolid)], @[@"Dia Warm", @(TweakCommandBarThemeDiaWarm)]] mutableCopy];
+    if (NSClassFromString(@"NSGlassEffectView")) [themes insertObject:@[@"Liquid Glass", @(TweakCommandBarThemeLiquidGlass)] atIndex:1];
+    for (NSArray *m in themes) {
+        [_themePopup addItemWithTitle:m[0]];
+        _themePopup.lastItem.tag = [m[1] integerValue];
+    }
+    _themePopup.target = self;
+    _themePopup.action = @selector(themeChanged:);
+
     NSView *urlGroup = [self groupWithRows:@[
         [self rowWithTitle:@"URL bar position" detail:@"Where the address and back, forward and reload controls live." control:_modePopup key:nil],
         [self rowWithTitle:@"Command bar" detail:@"What ⌘T, ⌘L and the sidebar URL bar open. DiaPlus's bar finds tabs, history, bookmarks and commands." control:_commandBarPopup key:nil],
+        [self rowWithTitle:@"Command bar theme" detail:@"How DiaPlus's bar looks. Applies the next time you open it." control:_themePopup key:TweakKeyCommandBarTheme],
         [self rowWithTitle:@"Reveal top bar on hover" detail:@"Move the pointer to the top edge of a page to show Dia's bar." control:[self switchForKey:TweakKeyRevealOnHover] key:TweakKeyRevealOnHover],
     ]];
     NSView *sidebarGroup = [self groupWithRows:@[
@@ -312,6 +324,8 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     TweakURLBarMode mode = TweakSettings.urlBarMode;
     [self.modePopup selectItemWithTag:mode];
     [self.commandBarPopup selectItemWithTag:TweakCommandBarCurrentStyle()];
+    [self.themePopup selectItemWithTag:TweakCommandBarCurrentTheme()];
+    [self setRow:TweakKeyCommandBarTheme enabled:TweakCommandBarCurrentStyle() == TweakCommandBarStyleNative];
     [self.rendererPopup selectItemWithTag:[NSUserDefaults.standardUserDefaults integerForKey:TweakKeyRendererLimit]];
     [self setRow:TweakKeyDisableOnDeviceAI enabled:[TweakSettings boolForKey:TweakKeyHideAI]];
     for (NSString *key in self.switches) self.switches[key].state = [TweakSettings boolForKey:key] ? NSControlStateValueOn : NSControlStateValueOff;
@@ -333,6 +347,10 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 - (void)modeChanged:(NSPopUpButton *)p { [TweakSettings setURLBarMode:p.selectedTag]; }
 - (void)commandBarChanged:(NSPopUpButton *)p {
     [NSUserDefaults.standardUserDefaults setInteger:p.selectedTag forKey:TweakKeyCommandBarStyle];
+    [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
+}
+- (void)themeChanged:(NSPopUpButton *)p {
+    [NSUserDefaults.standardUserDefaults setInteger:p.selectedTag forKey:TweakKeyCommandBarTheme];
     [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
 }
 - (void)rendererChanged:(NSPopUpButton *)p {

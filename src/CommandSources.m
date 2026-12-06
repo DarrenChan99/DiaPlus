@@ -5,18 +5,66 @@
 @implementation TweakItem
 @end
 
-// The last-used profile's folder (Local State → profile.last_used), else Default.
-static NSString *profileDir(void) {
-    NSString *root = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Dia/User Data"];
-    NSData *data = [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"Local State"]];
+static NSString *userDataRoot(void) {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Dia/User Data"];
+}
+
+static NSDate *mtime(NSString *path) {
+    return [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileModificationDate ?: NSDate.distantPast;
+}
+
+// Chromium's Local State, re-read only when the file changes. Main thread only.
+static NSDictionary *localState(void) {
+    static NSDictionary *cached;
+    static NSDate *cachedTime;
+    NSString *path = [userDataRoot() stringByAppendingPathComponent:@"Local State"];
+    NSDate *t = mtime(path);
+    if (cached && [t isEqualToDate:cachedTime]) return cached;
+    NSData *data = [NSData dataWithContentsOfFile:path];
     id state = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    id profile = [state isKindOfClass:NSDictionary.class] ? state[@"profile"] : nil;
-    id last = [profile isKindOfClass:NSDictionary.class] ? profile[@"last_used"] : nil;
+    cached = [state isKindOfClass:NSDictionary.class] ? state : @{};
+    cachedTime = t;
+    return cached;
+}
+
+static NSString *existingProfile(id name) {
     BOOL isDir = NO;
-    if ([last isKindOfClass:NSString.class] && [last length] && ![last hasPrefix:@"."] && ![last containsString:@"/"] &&
-        [NSFileManager.defaultManager fileExistsAtPath:[root stringByAppendingPathComponent:last] isDirectory:&isDir] && isDir)
-        return [root stringByAppendingPathComponent:last];
-    return [root stringByAppendingPathComponent:@"Default"];
+    if (![name isKindOfClass:NSString.class] || ![name length] || [name hasPrefix:@"."] || [name containsString:@"/"]) return nil;
+    NSString *path = [userDataRoot() stringByAppendingPathComponent:name];
+    return [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&isDir] && isDir ? path : nil;
+}
+
+// The profile folder of the space focused in `window`: its name (from Dia's scripting
+// window) mapped through Local State's info_cache. Local State's last_used only records
+// which profile last opened a window, and is written lazily, so it's the fallback.
+// Dia's scripting window for `window`, else the frontmost one (identifier lookups can miss).
+static id scriptWindowOrFront(NSWindow *window) {
+    id sw = TweakScriptWindowFor(window);
+    if (sw || !window) return sw;
+    @try { sw = [[NSApp valueForKey:@"appleScriptWindows"] firstObject]; } @catch (__unused NSException *e) {}
+    return sw;
+}
+
+// The space (Dia "profile") focused in `window`, as Dia's scripting object.
+static id activeScriptProfile(NSWindow *window) {
+    id sw = scriptWindowOrFront(window), p = nil;
+    @try { p = [sw valueForKey:@"activeProfile"]; } @catch (__unused NSException *e) {}
+    return p;
+}
+
+NSString *TweakProfileDirFor(NSWindow *window) {
+    NSDictionary *profile = [localState()[@"profile"] isKindOfClass:NSDictionary.class] ? localState()[@"profile"] : nil;
+    NSString *name = nil;
+    @try { name = [activeScriptProfile(window) valueForKey:@"name"]; }
+    @catch (__unused NSException *e) {}
+    NSDictionary *info = [profile[@"info_cache"] isKindOfClass:NSDictionary.class] ? profile[@"info_cache"] : nil;
+    if ([name isKindOfClass:NSString.class])
+        // ponytail: two spaces with the same name resolve to the first match; needs a profile id from Dia to tell them apart.
+        for (NSString *dir in [info.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            id entry = info[dir];
+            if ([entry isKindOfClass:NSDictionary.class] && [entry[@"name"] isEqual:name] && existingProfile(dir)) return existingProfile(dir);
+        }
+    return existingProfile(profile[@"last_used"]) ?: [userDataRoot() stringByAppendingPathComponent:@"Default"];
 }
 
 #pragma mark - Matching
@@ -68,6 +116,10 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 
 #pragma mark - Sources
 
+@interface TweakCommandSources ()
+@property (atomic, copy) NSString *profileDir;   // read on the history queue too
+@end
+
 @implementation TweakCommandSources {
     NSArray<TweakItem *> *_commands;
     NSArray<TweakItem *> *_pages;
@@ -75,6 +127,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     NSArray<TweakItem *> *_bookmarks;
     NSString *_searchTemplate;
     NSString *_activeURL;
+    NSMutableDictionary<NSString *, NSDictionary *> *_profileCache;  // folder → parsed Bookmarks/Preferences + their mtimes
     dispatch_queue_t _queue;
     _Atomic NSUInteger _generation;  // read on the history queue to skip superseded queries
     NSCache<NSString *, id> *_icons;
@@ -84,6 +137,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     if ((self = [super init])) {
         _queue = dispatch_queue_create("daypatch.history", DISPATCH_QUEUE_SERIAL);
         _icons = [NSCache new];
+        _profileCache = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -91,12 +145,37 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 - (void)prepareForWindow:(NSWindow *)window {
     _commands = [self loadCommands];
     _pages = [self loadPages];
-    _tabs = [self loadTabs];
-    _bookmarks = [self loadBookmarks];
-    _searchTemplate = [self loadSearchTemplate];
+    _tabs = [self loadTabsForWindow:window];
+    NSString *dir = TweakProfileDirFor(window);
+    self.profileDir = dir;
+    [self loadProfile];
     _activeURL = TweakURLForWindow(window);
     [_icons removeAllObjects];   // drop remembered misses: sites may have icons by now
-    [TweakCommandSources learnSiteIcons];
+    [TweakCommandSources learnSiteIconsIn:dir];
+}
+
+// Bookmarks and the search engine for profileDir, parsed again only when their files change,
+// so switching between spaces and reopening the bar costs nothing.
+- (void)loadProfile {
+    NSString *dir = self.profileDir;
+    NSDate *bm = mtime([dir stringByAppendingPathComponent:@"Bookmarks"]), *pr = mtime([dir stringByAppendingPathComponent:@"Preferences"]);
+    NSMutableDictionary *c = [_profileCache[dir] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (![c[@"bookmarksTime"] isEqualToDate:bm]) {
+        c[@"bookmarks"] = [self loadBookmarks];   // also sets _barNodes
+        c[@"barNodes"] = _barNodes;
+        c[@"bookmarksTime"] = bm;
+    }
+    // The default engine's id is in Preferences, its URL in Web Data: either changing reloads it.
+    NSDate *wd = mtime([dir stringByAppendingPathComponent:@"Web Data"]);
+    if (![c[@"prefsTime"] isEqualToDate:pr] || ![c[@"webDataTime"] isEqualToDate:wd]) {
+        c[@"search"] = [self loadSearchTemplate];
+        c[@"prefsTime"] = pr;
+        c[@"webDataTime"] = wd;
+    }
+    _profileCache[dir] = c;
+    _bookmarks = c[@"bookmarks"];
+    _barNodes = c[@"barNodes"];
+    _searchTemplate = c[@"search"];
 }
 
 // Every enabled, visible command in Dia's menus, including submenus.
@@ -180,12 +259,20 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     return out;
 }
 
-- (NSArray<TweakItem *> *)loadTabs {
+// Tabs of the space focused in `window` only; every window's tabs if Dia won't say which space.
+- (NSArray<TweakItem *> *)loadTabsForWindow:(NSWindow *)window {
     NSMutableArray *out = [NSMutableArray array];
     @try {
-        for (id sw in [NSApp valueForKey:@"appleScriptWindows"]) {
-            NSString *wid = [sw valueForKey:@"windowId"];
-            for (id tab in [sw valueForKey:@"appleScriptTabs"]) {
+        id front = scriptWindowOrFront(window), space = activeScriptProfile(window);
+        NSArray *sources = space && front ? @[@[front, space]] : nil;
+        if (!sources) {
+            NSMutableArray *all = [NSMutableArray array];
+            for (id sw in [NSApp valueForKey:@"appleScriptWindows"]) [all addObject:@[sw, sw]];
+            sources = all;
+        }
+        for (NSArray *pair in sources) {
+            NSString *wid = [pair[0] valueForKey:@"windowId"];
+            for (id tab in [pair[1] valueForKey:@"appleScriptTabs"]) {
                 NSString *url = [tab valueForKey:@"URL"];
                 if (![url isKindOfClass:NSString.class] || !url.length || [url hasPrefix:@"dia://"]) continue;
                 TweakItem *it = [TweakItem new];
@@ -205,7 +292,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 }
 
 - (NSArray<TweakItem *> *)loadBookmarks {
-    NSData *data = [NSData dataWithContentsOfFile:[profileDir() stringByAppendingPathComponent:@"Bookmarks"]];
+    NSData *data = [NSData dataWithContentsOfFile:[self.profileDir stringByAppendingPathComponent:@"Bookmarks"]];
     NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     NSMutableArray *out = [NSMutableArray array];
     __block void (^walk)(NSDictionary *) = nil;
@@ -234,7 +321,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 // Dia's default search engine, from the profile's Preferences + Web Data.
 - (NSString *)loadSearchTemplate {
     NSString *fallback = @"https://www.google.com/search?q={searchTerms}";
-    NSData *prefs = [NSData dataWithContentsOfFile:[profileDir() stringByAppendingPathComponent:@"Preferences"]];
+    NSData *prefs = [NSData dataWithContentsOfFile:[self.profileDir stringByAppendingPathComponent:@"Preferences"]];
     NSDictionary *p = prefs ? [NSJSONSerialization JSONObjectWithData:prefs options:0 error:nil] : nil;
     NSString *guid = p[@"default_search_provider"][@"guid"];
     if (![guid isKindOfClass:NSString.class]) return fallback;
@@ -269,7 +356,9 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 #pragma mark - SQLite (read-only, never locks Dia's databases)
 
 - (void)sqlite:(NSString *)file query:(NSString *)sql bind:(NSArray *)args row:(void (^)(sqlite3_stmt *))row {
-    NSString *path = [profileDir() stringByAppendingPathComponent:file];
+    NSString *dir = self.profileDir;
+    if (!dir) return;
+    NSString *path = [dir stringByAppendingPathComponent:file];
     NSString *uri = [NSString stringWithFormat:@"file:%@?immutable=1", [path stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet]];
     sqlite3 *db = NULL;
     if (sqlite3_open_v2(uri.UTF8String, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL) != SQLITE_OK) { sqlite3_close(db); return; }
@@ -461,9 +550,12 @@ static dispatch_queue_t learnQueue(void) {
 }
 
 // Saves the largest current icon of every site Chromium still links (in the background).
-+ (void)learnSiteIcons {
++ (void)learnSiteIcons { [self learnSiteIconsIn:TweakProfileDirFor(nil)]; }   // nil window: Local State's last_used
+
++ (void)learnSiteIconsIn:(NSString *)dir {
     dispatch_async(learnQueue(), ^{
         TweakCommandSources *s = [TweakCommandSources new];
+        s.profileDir = dir;
         NSMutableDictionary<NSString *, NSData *> *best = [NSMutableDictionary dictionary];
         [s sqlite:@"Favicons" query:@"SELECT m.page_url, b.image_data FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id "
                                      "WHERE length(b.image_data) > 0 ORDER BY m.id, b.width" bind:@[] row:^(sqlite3_stmt *st) {

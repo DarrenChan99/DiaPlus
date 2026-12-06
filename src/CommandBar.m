@@ -77,11 +77,15 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
     NSFont *detailFont = [NSFont systemFontOfSize:15 weight:NSFontWeightRegular];
     NSMutableParagraphStyle *trunc = [NSMutableParagraphStyle new];
     trunc.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    TweakBarLook look = TweakBarLookForView(self);
     for (NSInteger r = 0; r < (NSInteger)self.items.count; r++) {
         TweakItem *it = self.items[r];
         NSRect row = [self rectForRow:r];
-        if (r == self.selected) {
-            [dyn(1, 0.10, 0, 0.07) setFill];
+        BOOL sel = r == self.selected;
+        NSColor *label = sel && look.selectedText ? look.selectedText : NSColor.labelColor;
+        NSColor *detailC = sel && look.selectedText ? [look.selectedText colorWithAlphaComponent:0.7] : detailColor();
+        if (sel) {
+            [look.selection setFill];
             [[NSBezierPath bezierPathWithRoundedRect:row xRadius:10 yRadius:10] fill];
         }
 
@@ -90,14 +94,16 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
         NSImage *icon = [self.delegate iconForItem:it];
         if (it.kind == TweakItemCommand || it.kind == TweakItemPage) {
             NSRect tile = NSInsetRect(iconRect, -4, -4);
-            [(it.kind == TweakItemCommand ? NSColor.labelColor : dyn(1, 0.14, 0, 0.08)) setFill];
+            // On a tile-colored selection (Dia Warm) the command tile inverts, like the arrow chip.
+            BOOL invert = sel && look.selectedText && it.kind == TweakItemCommand;
+            [(invert ? look.selectedText : it.kind == TweakItemCommand ? look.tile : look.subtle) setFill];
             [[NSBezierPath bezierPathWithRoundedRect:tile xRadius:7 yRadius:7] fill];
             NSImage *sym = [[NSImage imageWithSystemSymbolName:it.symbol accessibilityDescription:nil]
                             imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium]];
-            NSColor *tint = it.kind == TweakItemCommand ? NSColor.windowBackgroundColor : NSColor.labelColor;
+            NSColor *tint = invert ? look.selection : it.kind == TweakItemCommand ? look.onTile : label;
             [self drawSymbol:sym in:iconRect tint:tint];
         } else if (icon) {
-            if (r == self.selected) {
+            if (sel) {
                 // Selected favicons sit on a white tile, like Arc.
                 [NSColor.whiteColor setFill];
                 [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(iconRect, -4, -4) xRadius:7 yRadius:7] fill];
@@ -106,7 +112,7 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
         } else {
             NSImage *sym = [[NSImage imageWithSystemSymbolName:it.symbol accessibilityDescription:nil]
                             imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightRegular]];
-            [self drawSymbol:sym in:iconRect tint:NSColor.secondaryLabelColor];
+            [self drawSymbol:sym in:iconRect tint:sel && look.selectedText ? label : NSColor.secondaryLabelColor];
         }
 
         // Title — detail, with the detail truncated first.
@@ -114,26 +120,26 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
         NSString *right = it.kind == TweakItemCommand ? it.detail : nil;
         if (it.kind == TweakItemTab) {
             // "Switch to Tab" + arrow chip; bright when selected.
-            BOOL sel = r == self.selected;
             NSRect chip = NSMakeRect(maxX - 28 + 4, NSMidY(row) - 14, 28, 28);
-            [(sel ? NSColor.labelColor : dyn(1, 0.16, 0, 0.09)) setFill];
+            // On a tile-colored selection (Dia Warm) the chip inverts so it stays visible.
+            [(sel ? (look.selectedText ? look.selectedText : look.tile) : look.chip) setFill];
             [[NSBezierPath bezierPathWithRoundedRect:chip xRadius:7 yRadius:7] fill];
             NSImage *arrow = [[NSImage imageWithSystemSymbolName:@"arrow.right" accessibilityDescription:@"Switch to Tab"]
                               imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightSemibold]];
-            [self drawSymbol:arrow in:chip tint:sel ? NSColor.windowBackgroundColor : NSColor.secondaryLabelColor];
+            [self drawSymbol:arrow in:chip tint:sel ? (look.selectedText ? look.selection : look.onTile) : NSColor.secondaryLabelColor];
             NSDictionary *ra = @{NSFontAttributeName: sel ? titleFont : detailFont,
-                                 NSForegroundColorAttributeName: sel ? NSColor.labelColor : detailColor()};
+                                 NSForegroundColorAttributeName: sel ? label : detailColor()};
             NSSize rs = [it.detail sizeWithAttributes:ra];
             [it.detail drawAtPoint:NSMakePoint(NSMinX(chip) - 12 - rs.width, NSMidY(row) - rs.height / 2) withAttributes:ra];
             maxX = NSMinX(chip) - 12 - rs.width - 16;
         }
         if (right.length) {
-            NSDictionary *ra = @{NSFontAttributeName: detailFont, NSForegroundColorAttributeName: detailColor()};
+            NSDictionary *ra = @{NSFontAttributeName: detailFont, NSForegroundColorAttributeName: detailC};
             NSSize rs = [right sizeWithAttributes:ra];
             [right drawAtPoint:NSMakePoint(maxX - rs.width, NSMidY(row) - rs.height / 2) withAttributes:ra];
             maxX -= rs.width + 16;
         }
-        NSDictionary *ta = @{NSFontAttributeName: titleFont, NSForegroundColorAttributeName: NSColor.labelColor, NSParagraphStyleAttributeName: trunc};
+        NSDictionary *ta = @{NSFontAttributeName: titleFont, NSForegroundColorAttributeName: label, NSParagraphStyleAttributeName: trunc};
         NSString *title = it.title ?: @"";
         NSSize ts = [title sizeWithAttributes:ta];
         CGFloat titleW = MIN(ts.width, (maxX - x) * 0.6);
@@ -143,7 +149,7 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
         if (it.kind == TweakItemHistory || it.kind == TweakItemBookmark || it.kind == TweakItemPage) detail = [self prettyURL:it.url];
         else if (it.kind == TweakItemSearch || it.kind == TweakItemURL) detail = it.detail;
         if (detail.length) {
-            NSDictionary *da = @{NSFontAttributeName: detailFont, NSForegroundColorAttributeName: detailColor(), NSParagraphStyleAttributeName: trunc};
+            NSDictionary *da = @{NSFontAttributeName: detailFont, NSForegroundColorAttributeName: detailC, NSParagraphStyleAttributeName: trunc};
             NSString *d = [@"— " stringByAppendingString:detail];
             NSSize ds = [d sizeWithAttributes:da];
             CGFloat dx = x + titleW + 8;
@@ -314,7 +320,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     for (NSUInteger i = 0; i < _rects.count; i++) {
         NSRect r = _rects[i].rectValue;
         if ((NSInteger)i == _hover) {
-            [dyn(1, 0.10, 0, 0.07) setFill];
+            [TweakBarLookForView(self).hover setFill];
             [[NSBezierPath bezierPathWithRoundedRect:r xRadius:8 yRadius:8] fill];
         }
         NSRect iconRect = NSMakeRect(NSMinX(r) + 10, NSMidY(r) - 8, 16, 16);
@@ -382,14 +388,16 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 - (BOOL)isOpaque { return NO; }
 - (NSView *)hitTest:(NSPoint)p { return nil; }
 - (void)drawRect:(NSRect)r {
-    [dyn(0.11, 0.94, 0.98, 0.94) setFill];
+    [TweakBarLookForView(self).fill setFill];
     NSRectFillUsingOperation(r, NSCompositingOperationSourceOver);
 }
 @end
 
 @interface TweakCommandBar : NSObject <NSTextFieldDelegate, NSWindowDelegate, TweakResultsViewDelegate, TweakBookmarkStripDelegate>
 @property (nonatomic, strong) TweakCommandPanel *panel;
-@property (nonatomic, strong) NSVisualEffectView *background;
+@property (nonatomic, strong) NSView *container;              // every subview; inside the theme's background
+@property (nonatomic, strong) NSVisualEffectView *vibrancy;   // Classic, Dia Warm
+@property (nonatomic, strong) NSView *glass;                  // Liquid Glass: NSGlassEffectView (macOS 26+)
 @property (nonatomic, strong) NSTextField *field;
 @property (nonatomic, strong) NSImageView *fieldIcon;
 @property (nonatomic, strong) NSBox *divider;
@@ -430,26 +438,28 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     _panel.releasedWhenClosed = NO;
     _panel.hidesOnDeactivate = YES;
 
-    _background = [[NSVisualEffectView alloc] initWithFrame:_panel.contentView.bounds];
-    _background.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    _background.material = NSVisualEffectMaterialHUDWindow;
-    _background.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    _background.state = NSVisualEffectStateActive;
-    _background.wantsLayer = YES;
-    _background.layer.cornerRadius = 16;
-    _background.layer.cornerCurve = kCACornerCurveContinuous;
-    _background.layer.masksToBounds = YES;
-    _background.layer.borderWidth = 1;
-    _panel.contentView = _background;
+    _vibrancy = [[NSVisualEffectView alloc] initWithFrame:_panel.contentView.bounds];
+    _vibrancy.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    _vibrancy.state = NSVisualEffectStateActive;
+    _vibrancy.wantsLayer = YES;
+    _vibrancy.layer.cornerCurve = kCACornerCurveContinuous;
+    _vibrancy.layer.masksToBounds = YES;
 
-    TweakTintView *tint = [[TweakTintView alloc] initWithFrame:_background.bounds];
+    _container = [[NSView alloc] initWithFrame:_panel.contentView.bounds];
+    _container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _container.wantsLayer = YES;
+    _container.layer.cornerCurve = kCACornerCurveContinuous;
+    _container.layer.masksToBounds = YES;
+    _container.layer.borderWidth = 1;
+
+    TweakTintView *tint = [[TweakTintView alloc] initWithFrame:_container.bounds];
     tint.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    [_background addSubview:tint];
+    [_container addSubview:tint];
 
     _fieldIcon = [[NSImageView alloc] initWithFrame:NSZeroRect];
     _fieldIcon.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:18 weight:NSFontWeightRegular];
     _fieldIcon.contentTintColor = NSColor.secondaryLabelColor;
-    [_background addSubview:_fieldIcon];
+    [_container addSubview:_fieldIcon];
 
     _field = [[NSTextField alloc] initWithFrame:NSZeroRect];
     _field.bezeled = NO;
@@ -460,15 +470,15 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     _field.cell.scrollable = YES;
     _field.cell.wraps = NO;
     _field.delegate = self;
-    [_background addSubview:_field];
+    [_container addSubview:_field];
 
     _divider = [[NSBox alloc] initWithFrame:NSZeroRect];
     _divider.boxType = NSBoxSeparator;
-    [_background addSubview:_divider];
+    [_container addSubview:_divider];
 
     _results = [[TweakResultsView alloc] initWithFrame:NSZeroRect];
     _results.delegate = self;
-    [_background addSubview:_results];
+    [_container addSubview:_results];
 
     _strip = [[TweakBookmarkStrip alloc] initWithFrame:NSZeroRect];
     _strip.delegate = self;
@@ -479,7 +489,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     _stripScroll.horizontalScrollElasticity = NSScrollElasticityAllowed;
     _stripScroll.verticalScrollElasticity = NSScrollElasticityNone;
     _stripScroll.documentView = _strip;
-    [_background addSubview:_stripScroll];
+    [_container addSubview:_stripScroll];
     return self;
 }
 
@@ -491,13 +501,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     self.host = window;
     self.mode = mode;
     self.panel.appearance = window.effectiveAppearance;
-    // HUD material is always dark; use the light popover material in light mode so text stays readable.
-    BOOL dark = [[window.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
-                 isEqualToString:NSAppearanceNameDarkAqua];
-    self.background.material = dark ? NSVisualEffectMaterialHUDWindow : NSVisualEffectMaterialPopover;
-    [self.background.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        self.background.layer.borderColor = dyn(1, 0.12, 0, 0.10).CGColor;
-    }];
+    [self applyTheme];
     [self.sources prepareForWindow:window];
     self.strip.nodes = self.sources.barNodes;
     [self.stripScroll.contentView scrollToPoint:NSZeroPoint];
@@ -520,13 +524,57 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     // The system highlight (e.g. a light accent) under white text was unreadable in dark mode.
     if ([self.field.currentEditor isKindOfClass:NSTextView.class])
         ((NSTextView *)self.field.currentEditor).selectedTextAttributes = @{
-            NSBackgroundColorAttributeName: dyn(1, 0.24, 0, 0.14),
+            NSBackgroundColorAttributeName: TweakBarLookForView(self.field).hover,
             NSForegroundColorAttributeName: NSColor.labelColor,
         };
     [self.field.currentEditor selectAll:nil];
     // Current-tab mode starts with the URL selected and no list (like Arc's ⌘L).
     if (mode == TweakCommandBarNewTab) [self runQuery];
     else [self showItems:@[]];
+}
+
+// The theme is read on every open, so a change in Settings shows on the next ⌘T.
+- (void)applyTheme {
+    BOOL dark = [[self.panel.appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
+                 isEqualToString:NSAppearanceNameDarkAqua];
+    TweakBarLook look = TweakBarLookFor(TweakCommandBarCurrentTheme(), dark);
+    NSView *root = self.container;
+    if (self.glass && look.material != TweakBarMaterialGlass) [self.glass setValue:nil forKey:@"contentView"];
+    if (look.material == TweakBarMaterialGlass) {
+        if (!self.glass) {
+            self.glass = [[NSClassFromString(@"NSGlassEffectView") alloc] initWithFrame:self.container.frame];
+            [self.glass setValue:@0 forKey:@"style"];   // NSGlassEffectViewStyleRegular
+        }
+        [self.glass setValue:@(look.radius) forKey:@"cornerRadius"];
+        [self.glass setValue:(dark ? [NSColor colorWithWhite:0 alpha:0.12] : [NSColor colorWithWhite:1 alpha:0.12]) forKey:@"tintColor"];
+        // Re-setting the same contentView after removeFromSuperview is a no-op that leaves it detached.
+        if ([self.glass valueForKey:@"contentView"] != self.container) {
+            [self.container removeFromSuperview];
+            [self.glass setValue:self.container forKey:@"contentView"];
+        }
+        self.container.frame = self.glass.bounds;
+        root = self.glass;
+    } else if (look.material == TweakBarMaterialVibrancy) {
+        // HUD material is always dark; use the light popover material in light mode so text stays readable.
+        self.vibrancy.material = dark ? NSVisualEffectMaterialHUDWindow : NSVisualEffectMaterialPopover;
+        self.vibrancy.layer.cornerRadius = look.radius;
+        if (self.container.superview != self.vibrancy) {
+            [self.container removeFromSuperview];
+            self.container.frame = self.vibrancy.bounds;
+            [self.vibrancy addSubview:self.container];
+        }
+        root = self.vibrancy;
+    } else if (self.panel.contentView != self.container) {
+        [self.container removeFromSuperview];
+    }
+    if (self.panel.contentView != root) self.panel.contentView = root;
+    self.container.layer.cornerRadius = look.radius;
+    [self.panel.appearance performAsCurrentDrawingAppearance:^{
+        self.container.layer.borderColor = look.border.CGColor;
+    }];
+    [self.container setNeedsDisplay:YES];
+    for (NSView *v in self.container.subviews) v.needsDisplay = YES;
+    self.strip.needsDisplay = YES;
 }
 
 - (void)layoutForRows:(NSUInteger)rows {
