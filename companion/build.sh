@@ -33,8 +33,11 @@ swiftc -O -swift-version 5 -module-name DiaPlus -target arm64-apple-macos14 \
 "$OUT/Contents/MacOS/DiaPlus" --make-icon "$OUT/Contents/Resources"
 
 # The on-device AI helper (needs macOS 26 + Xcode's metal compiler; AgentService skips it when absent).
-if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]]; then
-    AGENT_OUT="$("$ROOT/agent/build.sh")"
+if [[ "$(sw_vers -productVersion | cut -d. -f1)" -lt 26 ]]; then
+    echo "note: macOS < 26, building without AI Tabs" >&2
+elif ! AGENT_OUT="$("$ROOT/agent/build.sh")"; then
+    echo "warning: AI helper failed to build (needs full Xcode in /Applications), building without AI Tabs" >&2
+else
     mkdir -p "$OUT/Contents/Helpers"
     cp "$(sed -n 1p <<<"$AGENT_OUT")" "$OUT/Contents/Helpers/diaplus-agent"
     # MLX looks for ../Resources/<SwiftPM bundle>/Contents/Resources/default.metallib from its binary

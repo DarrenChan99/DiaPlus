@@ -5,6 +5,7 @@ NSNotificationName const TweakSettingsDidChangeNotification = @"TweakSettingsDid
 static NSString *const TweakKeyMode = @"daypatch.urlBarMode";
 static NSString *const TweakKeyLastMode = @"daypatch.lastHiddenMode";
 NSString *const TweakKeyCommandBarStyle = @"daypatch.commandBarStyle";
+NSString *const TweakKeyCommandBarTheme = @"daypatch.commandBarTheme";
 NSString *const TweakKeyRevealOnHover = @"daypatch.revealOnHover";
 NSString *const TweakKeyCmdLFocusesSidebar = @"daypatch.cmdLFocusesSidebar";
 NSString *const TweakKeySidebarFullURL = @"daypatch.sidebarShowsFullURL";
@@ -41,6 +42,7 @@ NSString *const TweakKeyTopBarWhenSidebarHidden = @"daypatch.topBarWhenSidebarHi
         TweakKeyRendererLimit: @0,
         TweakKeyNewTabPalette: @YES,
         TweakKeyCommandBarStyle: @(TweakCommandBarStyleNative),
+        TweakKeyCommandBarTheme: @(TweakCommandBarThemeClassic),
         TweakKeyAITabs: @NO,
         TweakKeyAITabsAutoPlace: @YES,
     }];
@@ -114,14 +116,19 @@ IMP TweakHook(Class cls, SEL sel, IMP imp) {
 
 #pragma mark - Scripting bridge
 
-id TweakActiveTabForWindow(NSWindow *window) {
+id TweakScriptWindowFor(NSWindow *window) {
     NSString *wid = window.identifier;
     if (!wid) return nil;
     @try {
         for (id sw in [NSApp valueForKey:@"appleScriptWindows"])
-            if ([[sw valueForKey:@"windowId"] isEqual:wid]) return [sw valueForKey:@"activeTab"];
+            if ([[sw valueForKey:@"windowId"] isEqual:wid]) return sw;
     } @catch (__unused NSException *e) {}
     return nil;
+}
+
+id TweakActiveTabForWindow(NSWindow *window) {
+    @try { return [TweakScriptWindowFor(window) valueForKey:@"activeTab"]; }
+    @catch (__unused NSException *e) { return nil; }
 }
 
 NSString *TweakURLForWindow(NSWindow *window) {
@@ -253,4 +260,68 @@ void TweakFocusTab(NSString *windowId, NSString *tabId) {
 
 TweakCommandBarStyle TweakCommandBarCurrentStyle(void) {
     return [NSUserDefaults.standardUserDefaults integerForKey:TweakKeyCommandBarStyle];
+}
+
+TweakCommandBarTheme TweakCommandBarCurrentTheme(void) {
+    TweakCommandBarTheme t = [NSUserDefaults.standardUserDefaults integerForKey:TweakKeyCommandBarTheme];
+    if (t == TweakCommandBarThemeLiquidGlass && !NSClassFromString(@"NSGlassEffectView")) return TweakCommandBarThemeClassic;
+    return t >= TweakCommandBarThemeClassic && t <= TweakCommandBarThemeDiaWarm ? t : TweakCommandBarThemeClassic;
+}
+
+static NSColor *white(CGFloat w, CGFloat a) { return [NSColor colorWithWhite:w alpha:a]; }
+static NSColor *rgb(CGFloat r, CGFloat g, CGFloat b, CGFloat a) { return [NSColor colorWithSRGBRed:r green:g blue:b alpha:a]; }
+
+TweakBarLook TweakBarLookFor(TweakCommandBarTheme theme, BOOL dark) {
+    // Classic: the bar as it shipped before themes.
+    TweakBarLook l = {
+        .material = TweakBarMaterialVibrancy,
+        .fill = dark ? white(0.11, 0.94) : white(0.98, 0.94),
+        .selection = dark ? white(1, 0.10) : white(0, 0.07),
+        .selectedText = nil,
+        .tile = NSColor.labelColor,              // dynamic: drawn under the bar's appearance
+        .onTile = NSColor.windowBackgroundColor,
+        .subtle = dark ? white(1, 0.14) : white(0, 0.08),
+        .chip = dark ? white(1, 0.16) : white(0, 0.09),
+        .border = dark ? white(1, 0.12) : white(0, 0.10),
+        .radius = 16,
+    };
+    switch (theme) {
+        case TweakCommandBarThemeLiquidGlass:
+            l.material = TweakBarMaterialGlass;
+            // Light enough to refract, dark enough that text reads over a white page.
+            l.fill = dark ? white(0.08, 0.38) : white(0.97, 0.38);
+            l.selection = dark ? white(1, 0.16) : white(1, 0.75);
+            l.subtle = dark ? white(1, 0.16) : white(1, 0.6);
+            l.chip = l.subtle;
+            l.border = dark ? white(1, 0.28) : white(1, 0.7);
+            l.radius = 22;
+            break;
+        case TweakCommandBarThemeSolid:
+            l.material = TweakBarMaterialNone;
+            l.fill = dark ? rgb(0.110, 0.110, 0.118, 1) : white(1, 1);
+            l.selection = dark ? white(1, 0.08) : white(0, 0.055);
+            l.border = dark ? white(1, 0.10) : white(0, 0.12);
+            l.radius = 12;
+            break;
+        case TweakCommandBarThemeDiaWarm: {
+            NSColor *amber = rgb(0.961, 0.710, 0.239, 1), *ink = rgb(0.13, 0.09, 0.03, 1);
+            l.fill = dark ? rgb(0.115, 0.100, 0.085, 0.96) : rgb(0.992, 0.972, 0.935, 0.96);
+            l.selection = amber;
+            l.selectedText = ink;
+            l.hover = dark ? rgb(0.961, 0.710, 0.239, 0.18) : rgb(0.961, 0.710, 0.239, 0.28);
+            l.tile = amber;
+            l.onTile = ink;
+            l.subtle = l.chip = l.hover;
+            l.border = dark ? rgb(0.961, 0.710, 0.239, 0.22) : rgb(0.60, 0.42, 0.12, 0.22);
+            break;
+        }
+        default: break;
+    }
+    if (!l.hover) l.hover = l.selection;
+    return l;
+}
+
+TweakBarLook TweakBarLookForView(NSView *view) {
+    BOOL dark = [[view.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+    return TweakBarLookFor(TweakCommandBarCurrentTheme(), dark);
 }
