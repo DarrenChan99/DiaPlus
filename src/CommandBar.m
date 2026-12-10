@@ -4,6 +4,7 @@
 //   ⌘L / pill   current-tab mode, pre-filled with the current URL
 #import "Common.h"
 #import "CommandSources.h"
+#import <QuartzCore/QuartzCore.h>
 
 typedef NS_ENUM(NSInteger, TweakCommandBarMode) { TweakCommandBarNewTab, TweakCommandBarCurrentTab };
 
@@ -37,17 +38,20 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
 @property (nonatomic, copy) NSArray<TweakItem *> *items;
 @property (nonatomic) NSInteger selected;
 @property (nonatomic, weak) id<TweakResultsViewDelegate> delegate;
+- (void)refreshHover;
 @end
 
 @implementation TweakResultsView {
     NSInteger _hover;     // row under the pointer, -1 if none
     BOOL _overRemove;     // pointer on that row's ✕
+    NSInteger _fadeRow;   // row fading out after its ✕ was clicked, -1 if none
+    CGFloat _fadeAlpha;
 }
 
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 
-- (void)setItems:(NSArray<TweakItem *> *)items { _items = [items copy]; _selected = items.count ? 0 : -1; _hover = -1; self.needsDisplay = YES; }
+- (void)setItems:(NSArray<TweakItem *> *)items { _items = [items copy]; _selected = items.count ? 0 : -1; _hover = -1; _fadeRow = -1; self.needsDisplay = YES; }
 
 // History rows get a ✕ on hover that stops the bar suggesting them.
 static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
@@ -56,6 +60,16 @@ static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
     return NSMakeRect(NSMaxX(row) - 12 - 24, NSMidY(row) - 12, 24, 24);
 }
 - (void)setSelected:(NSInteger)s { _selected = s; self.needsDisplay = YES; }
+
+// After the rows change under a still pointer: hover (and select) whatever is under it now.
+- (void)refreshHover {
+    NSPoint p = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
+    NSInteger r = [self rowAt:p];
+    _hover = r;
+    _overRemove = r >= 0 && removable(self.items[r]) && NSPointInRect(p, [self removeRectForRow:r]);
+    if (r >= 0) _selected = r;
+    self.needsDisplay = YES;
+}
 
 - (NSRect)rectForRow:(NSInteger)r {
     return NSMakeRect(kListInset, kListInset + r * kRowHeight, NSWidth(self.bounds) - kListInset * 2, kRowHeight);
@@ -86,9 +100,25 @@ static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
 - (void)mouseDown:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     NSInteger r = [self rowAt:p];
-    if (r < 0) return;
-    if (removable(self.items[r]) && NSPointInRect(p, [self removeRectForRow:r])) [self.delegate resultsView:self remove:r];
+    if (r < 0 || _fadeRow >= 0) return;
+    if (removable(self.items[r]) && NSPointInRect(p, [self removeRectForRow:r])) [self fadeOutRow:r];
     else [self.delegate resultsView:self activate:r];
+}
+
+// A quick fade so a removal visibly lands, then the delegate drops the row.
+- (void)fadeOutRow:(NSInteger)r {
+    _fadeRow = r;
+    _fadeAlpha = 1;
+    NSDate *start = NSDate.date;
+    [NSTimer scheduledTimerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer *t) {
+        CGFloat k = MIN(1, -start.timeIntervalSinceNow / 0.15);
+        if (self->_fadeRow != r) { [t invalidate]; return; }   // rows were replaced mid-fade
+        self->_fadeAlpha = 1 - k * k;   // ease in
+        self.needsDisplay = YES;
+        if (k < 1) return;
+        [t invalidate];
+        [self.delegate resultsView:self remove:r];
+    }];
 }
 
 - (void)drawRect:(NSRect)dirty {
@@ -101,6 +131,9 @@ static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
         TweakItem *it = self.items[r];
         NSRect row = [self rectForRow:r];
         BOOL sel = r == self.selected;
+        CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+        BOOL fading = r == _fadeRow;
+        if (fading) { CGContextSetAlpha(ctx, _fadeAlpha); CGContextBeginTransparencyLayer(ctx, NULL); }
         NSColor *label = sel && look.selectedText ? look.selectedText : NSColor.labelColor;
         NSColor *detailC = sel && look.selectedText ? [look.selectedText colorWithAlphaComponent:0.7] : detailColor();
         if (sel) {
@@ -185,6 +218,7 @@ static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
             CGFloat dx = x + titleW + 8;
             [d drawInRect:NSMakeRect(dx, NSMidY(row) - ds.height / 2, MAX(0, maxX - dx), ds.height) withAttributes:da];
         }
+        if (fading) { CGContextEndTransparencyLayer(ctx); CGContextSetAlpha(ctx, 1); }
     }
 }
 
@@ -216,6 +250,8 @@ static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
 // The profile's bookmarks bar as one row of chips under the field. A link opens in a new
 // tab on one click; a folder opens a menu (subfolders nest). Swipe or scroll to see the rest.
 static const CGFloat kStripHeight = 44;
+static const CGFloat kStripInset = 12;   // strip's distance from the bar's sides
+static const CGFloat kStripFade = 20;    // fade width at a side with more chips past it
 static const CGFloat kChipHeight = 30;
 
 @protocol TweakBookmarkStripDelegate
@@ -271,7 +307,8 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 }
 
 - (void)relayout {
-    CGFloat x = 14, y = (kStripHeight - kChipHeight) / 2, gap = 4;
+    // 10 + kStripInset puts the first chip under the search icon.
+    CGFloat x = 10, y = (kStripHeight - kChipHeight) / 2, gap = 4;
     NSMutableArray *rects = [NSMutableArray array];
     for (NSDictionary *n in self.nodes) {
         CGFloat w = [self chipWidth:n];
@@ -279,7 +316,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
         x += w + gap;
     }
     _rects = rects;
-    _contentWidth = x - gap + 14;
+    _contentWidth = x - gap + 10;
     self.needsDisplay = YES;
 }
 
@@ -442,6 +479,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 @property (nonatomic, copy) NSString *completionText;   // the field with the inline completion accepted
 @property (nonatomic, copy) NSString *completionURL;    // where that goes
 @property (nonatomic, copy) NSString *shownQuery;       // the query the listed results belong to
+@property (nonatomic) NSInteger keepRow;                // after a ✕ removal: row to stay on, else -1
 @end
 
 @implementation TweakCommandBar
@@ -456,6 +494,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     _sources = [TweakCommandSources new];
+    _keepRow = -1;
 
     _panel = [[TweakCommandPanel alloc] initWithContentRect:NSMakeRect(0, 0, kWidth, kInputHeight)
                                                styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskFullSizeContentView
@@ -519,6 +558,13 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     _stripScroll.horizontalScrollElasticity = NSScrollElasticityAllowed;
     _stripScroll.verticalScrollElasticity = NSScrollElasticityNone;
     _stripScroll.documentView = _strip;
+    _stripScroll.wantsLayer = YES;
+    _stripScroll.layer.mask = [CAGradientLayer layer];
+    ((CAGradientLayer *)_stripScroll.layer.mask).startPoint = CGPointMake(0, 0.5);
+    ((CAGradientLayer *)_stripScroll.layer.mask).endPoint = CGPointMake(1, 0.5);
+    _stripScroll.contentView.postsBoundsChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateStripFade)
+        name:NSViewBoundsDidChangeNotification object:_stripScroll.contentView];
     [_container addSubview:_stripScroll];
     return self;
 }
@@ -609,7 +655,8 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 
 - (void)layoutForRows:(NSUInteger)rows {
     NSWindow *w = self.host;
-    NSRect wf = w.frame;
+    // Centered on the screen, like Spotlight, whatever the window's size or position.
+    NSRect wf = (w.screen ?: NSScreen.mainScreen).visibleFrame;
     CGFloat width = MIN(kWidth, NSWidth(wf) - 80);
     CGFloat listH = rows ? rows * kRowHeight + kListInset * 2 : 0;
     CGFloat stripH = self.strip.nodes.count ? kStripHeight : 0;
@@ -622,9 +669,29 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     self.divider.hidden = rows == 0 && stripH == 0;
     self.divider.frame = NSMakeRect(0, height - kInputHeight - 1, width, 1);
     self.stripScroll.hidden = stripH == 0;
-    self.stripScroll.frame = NSMakeRect(0, listH, width, stripH);
-    self.strip.frame = NSMakeRect(0, 0, MAX(self.strip.contentWidth, width), stripH);
+    // Inset from the rounded edges; chips fade out at the ends instead of being cut off.
+    CGFloat stripW = width - kStripInset * 2;
+    self.stripScroll.frame = NSMakeRect(kStripInset, listH, stripW, stripH);
+    self.strip.frame = NSMakeRect(0, 0, MAX(self.strip.contentWidth, stripW), stripH);
+    [self updateStripFade];
     self.results.frame = NSMakeRect(0, 0, width, listH);
+}
+
+// Fade only a side that has chips scrolled past it, so the strip at rest has crisp ends.
+- (void)updateStripFade {
+    CAGradientLayer *m = (CAGradientLayer *)self.stripScroll.layer.mask;
+    NSRect clip = self.stripScroll.contentView.bounds;
+    CGFloat w = NSWidth(clip), docW = NSWidth(self.strip.frame);
+    if (w <= 0) return;
+    CGFloat f = MIN(0.5, kStripFade / w);
+    BOOL left = NSMinX(clip) > 1, right = NSMaxX(clip) < docW - 1;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    m.frame = self.stripScroll.layer.bounds;
+    CGColorRef on = NSColor.blackColor.CGColor, off = NSColor.clearColor.CGColor;
+    m.colors = @[(__bridge id)(left ? off : on), (__bridge id)on, (__bridge id)on, (__bridge id)(right ? off : on)];
+    m.locations = @[@0, @(f), @(1 - f), @1];
+    [CATransaction commit];
 }
 
 - (void)close {
@@ -650,6 +717,13 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
         if (![s.typed isEqualToString:q]) return;
         s.shownQuery = q;
         [s showItems:items];
+        if (s.keepRow >= 0 && items.count) {
+            // Stay where the removed row was (or on the row now under the pointer), not back at the top.
+            s.results.selected = MIN(s.keepRow, (NSInteger)items.count - 1);
+            [s.results refreshHover];
+            [s updateFieldIcon];
+        }
+        s.keepRow = -1;
         [s applyCompletionFrom:items];
     }];
 }
@@ -742,6 +816,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     self.completionText = nil;
     self.completionURL = nil;
     self.suppressCompletion = YES;
+    self.keepRow = row;
     [self runQuery];
 }
 
