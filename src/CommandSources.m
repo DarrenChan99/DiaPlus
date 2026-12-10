@@ -436,8 +436,8 @@ static NSString *const kHiddenKey = @"daypatch.hiddenSuggestions";
     NSString *q = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].lowercaseString;
     NSUInteger gen = ++_generation;
     if (!q.length) {
-        // Empty: open tabs, most recent first (the bookmarks bar sits above the list).
-        done([_tabs subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)8, _tabs.count))]);
+        // Empty: just the bookmarks bar; open tabs are under "!".
+        done(@[]);
         return;
     }
     // "!" searches open tabs and bookmarks only, for when you know what you want; in a plain search
