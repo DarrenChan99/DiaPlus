@@ -79,6 +79,37 @@ static void hookedBarSetHidden(NSView *self, SEL _cmd, BOOL hidden) {
     origBarSetHidden(self, _cmd, hidden);
 }
 
+#pragma mark - Site permission prompts
+
+// Dia's camera/location/notification prompt is an NSPopover anchored to an icon in this
+// bar, and a popover can't show from a hidden view. Reveal the bar when a prompt opens
+// and keep it up until the prompt closes.
+static NSMapTable<NSPopover *, NSView *> *gPrompts;   // shown prompt -> its pane
+static void (*origPromptShow)(id, SEL, NSRect, NSView *, NSRectEdge);
+
+static NSView *paneOf(NSView *v) {
+    for (; v; v = v.superview) if ([gPanes containsObject:v]) return v;
+    return nil;
+}
+
+static BOOL paneHasPrompt(NSView *pane) {
+    for (NSPopover *p in gPrompts.keyEnumerator.allObjects)
+        if (p.isShown && [gPrompts objectForKey:p] == pane) return YES;
+    return NO;
+}
+
+static void hookedPromptShow(NSPopover *self, SEL _cmd, NSRect rect, NSView *view, NSRectEdge edge) {
+    NSView *pane = paneOf(view);
+    if (pane && TweakNavBarShouldHideInWindow(pane.window)) {
+        [gPrompts setObject:pane forKey:self];
+        [gRevealed setObject:@YES forKey:pane];
+        applyPane(pane);
+        [pane layoutSubtreeIfNeeded];   // the anchor needs a real frame before the popover measures it
+        if (NSIsEmptyRect(rect)) rect = view.bounds;
+    }
+    origPromptShow(self, _cmd, rect, view, edge);
+}
+
 static BOOL barHasFocus(NSView *bar) {
     id fr = bar.window.firstResponder;
     if (![fr isKindOfClass:NSView.class]) return NO;
@@ -95,8 +126,9 @@ static void updateReveal(void) {
         if (!pane.window) continue;
         NSView *bar = TweakChildOfClass(pane, kBarClass);
         if (!bar) continue;
-        BOOL want = NO;
-        if (TweakNavBarShouldHideInWindow(pane.window) && pane.window.isKeyWindow) {
+        // A prompt holds the bar open even if its popover took key or hover reveal is off.
+        BOOL want = paneHasPrompt(pane);
+        if (!want && TweakNavBarShouldHideInWindow(pane.window) && pane.window.isKeyWindow) {
             if (TweakSettings.revealOnHover) {
                 NSPoint p = [pane convertPoint:pane.window.mouseLocationOutsideOfEventStream fromView:nil];
                 BOOL inX = p.x >= 0 && p.x <= NSWidth(pane.bounds);
@@ -261,6 +293,10 @@ void TweakNavBarInstall(void) {
     if (content) origContentSetFrame = (void *)TweakHook(content, @selector(setFrame:), (IMP)hookedContentSetFrame);
     Class barCls = NSClassFromString(kBarClass);
     if (barCls) origBarSetHidden = (void *)TweakHook(barCls, @selector(setHidden:), (IMP)hookedBarSetHidden);
+    gPrompts = [NSMapTable weakToWeakObjectsMapTable];
+    Class prompt = NSClassFromString(@"NavigationBar.WebsitePermissionRequestPopover");
+    if (prompt) origPromptShow = (void *)TweakHook(prompt, @selector(showRelativeToRect:ofView:preferredEdge:), (IMP)hookedPromptShow);
+    if (!origPromptShow) NSLog(@"[daypatch] permission popover not found; prompts need the bar revealed");
 
     // Hover reveal follows the mouse; a slow timer catches the pointer leaving the
     // window and focus changes.

@@ -379,8 +379,19 @@ static NSString *likeEscape(NSString *s) {
             stringByReplacingOccurrencesOfString:@"_" withString:@"\\_"];
 }
 
+static NSString *const kHiddenKey = @"daypatch.hiddenSuggestions";
+
+- (void)hideSuggestion:(NSString *)url {
+    if (!url.length) return;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSMutableArray *a = [[d stringArrayForKey:kHiddenKey] mutableCopy] ?: [NSMutableArray array];
+    if (![a containsObject:url]) [a addObject:url];
+    [d setObject:a forKey:kHiddenKey];
+}
+
 - (NSArray<TweakItem *> *)historyFor:(NSArray<NSString *> *)words {
     if (!words.count) return @[];
+    NSSet *hidden = [NSSet setWithArray:[NSUserDefaults.standardUserDefaults stringArrayForKey:kHiddenKey] ?: @[]];
     // Every word must appear in the URL or title; rank by typed count, visits, recency.
     NSMutableString *where = [NSMutableString stringWithString:@"hidden = 0"];
     NSMutableArray *args = [NSMutableArray array];
@@ -400,9 +411,11 @@ static NSString *likeEscape(NSString *s) {
     // Chromium time: microseconds since 1601-01-01.
     double nowChrome = (NSDate.date.timeIntervalSince1970 + 11644473600.0) * 1e6;
     [self sqlite:@"History" query:sql bind:args row:^(sqlite3_stmt *s) {
+        NSString *url = @((const char *)sqlite3_column_text(s, 0) ?: "");
+        if ([hidden containsObject:url]) return;
         TweakItem *it = [TweakItem new];
         it.kind = TweakItemHistory;
-        it.url = @((const char *)sqlite3_column_text(s, 0) ?: "");
+        it.url = url;
         NSString *title = @((const char *)sqlite3_column_text(s, 1) ?: "");
         it.title = title.length ? title : it.url;
         it.detail = it.url;
@@ -427,16 +440,20 @@ static NSString *likeEscape(NSString *s) {
         done([_tabs subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)8, _tabs.count))]);
         return;
     }
+    // "!" searches open tabs and bookmarks only, for when you know what you want; in a plain search
+    // they'd crowd out history ("github" matching every repo bookmarked).
+    BOOL bookmarksOnly = [q hasPrefix:@"!"];
+    if (bookmarksOnly) q = [[q substringFromIndex:1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     NSArray *words = [q componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     words = [words filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
-    NSArray *commands = _commands, *pages = _pages, *tabs = _tabs, *bookmarks = _bookmarks;
-    NSString *activeURL = _activeURL;
+    if (bookmarksOnly) { done([self tabsAndBookmarksMatching:words]); return; }
+    NSArray *commands = _commands, *pages = _pages;
     // _searchTemplate is replaced on each open, so read it here on main, not on the queue.
     NSString *searchURL = [self searchURLFor:text], *engine = [self searchEngineName];
     dispatch_async(_queue, ^{
         if (gen != self->_generation) return;  // typed past; don't scan History for this one
         NSMutableArray<TweakItem *> *all = [NSMutableArray array];
-        // Ranking: a command, page or tab that matches by prefix beats history (as in
+        // Ranking: a command or page that matches by prefix beats history (as in
         // Arc); history is ordered by match plus frecency.
         void (^add)(NSArray<TweakItem *> *, double, double, double) = ^(NSArray<TweakItem *> *list, double minMatch, double weight, double prefixBonus) {
             for (TweakItem *it in list) {
@@ -445,32 +462,23 @@ static NSString *likeEscape(NSString *s) {
                 // Commands and pages win when you've clearly started typing their name
                 // (3+ letters, "set" -> Settings); for "g" or "go" your most visited sites lead.
                 double coverage = MIN(1.0, 2.0 * q.length / MAX((NSUInteger)1, it.title.length));
-                BOOL named = m >= 4 * words.count && (it.kind == TweakItemTab || q.length >= 3);
+                BOOL named = m >= 4 * words.count && q.length >= 3;
                 it.score = m * weight + it.frecency + (named ? prefixBonus * coverage : 0);
                 [all addObject:it];
             }
         };
         add(commands, 2.5, 1.2, 15.0);
         add(pages, 2.5, 1.2, 14.0);
-        add(tabs, 0.8, 1.25, 2.5);
-        add(bookmarks, 1.0, 1.1, 1.0);
         NSArray<TweakItem *> *history = [self historyFor:words];
         add(history, 0.8, 1.0, 0);
 
-        // A site that's open in a tab is offered as "Switch to Tab", with its history weight.
-        NSMutableDictionary<NSString *, TweakItem *> *historyByURL = [NSMutableDictionary dictionary];
-        for (TweakItem *h in history) if (h.url) historyByURL[h.url] = h;
-        for (TweakItem *t in all)
-            if (t.kind == TweakItemTab && historyByURL[t.url]) t.score = MAX(t.score, historyByURL[t.url].score + 0.5);
-
-        // De-duplicate URLs: an open tab beats a bookmark beats history.
+        // De-duplicate URLs.
         [all sortUsingComparator:^NSComparisonResult(TweakItem *a, TweakItem *b) { return a.score > b.score ? NSOrderedAscending : a.score < b.score ? NSOrderedDescending : NSOrderedSame; }];
         NSMutableArray<TweakItem *> *ranked = [NSMutableArray array];
         NSMutableSet *urls = [NSMutableSet set];
         NSCountedSet *perSite = [NSCountedSet set], *perTitle = [NSCountedSet set];
         for (TweakItem *it in all) {
             NSString *key = it.url ? [it.url stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]] : it.title;
-            if (it.kind == TweakItemTab && [it.url isEqualToString:activeURL]) continue;  // already here
             if ([urls containsObject:key]) continue;
             // At most two history rows per site, so one site can't fill the list.
             NSString *site = [NSURL URLWithString:it.url].host;
@@ -503,6 +511,31 @@ static NSString *likeEscape(NSString *s) {
         NSArray *items = [ranked subarrayWithRange:NSMakeRange(0, MIN((NSUInteger)8, ranked.count))];
         dispatch_async(dispatch_get_main_queue(), ^{ if (gen == self->_generation) done(items); });
     });
+}
+
+// Open tabs and bookmarks for "!words", best match first; a tab wins a tie and replaces a bookmark
+// of the same page. A bare "!" lists tabs, then bookmarks.
+- (NSArray<TweakItem *> *)tabsAndBookmarksMatching:(NSArray<NSString *> *)words {
+    NSMutableArray<TweakItem *> *hits = [NSMutableArray array];
+    for (TweakItem *it in [_tabs arrayByAddingObjectsFromArray:_bookmarks]) {
+        if (it.kind == TweakItemTab && [it.url isEqualToString:_activeURL]) continue;  // already here
+        it.score = (words.count ? matchScore(words, it.title, it.url) : 1);
+        if (it.score <= 0) continue;
+        if (it.kind == TweakItemTab) it.score += 0.5;
+        [hits addObject:it];
+    }
+    [hits sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(TweakItem *a, TweakItem *b) {
+        return a.score > b.score ? NSOrderedAscending : a.score < b.score ? NSOrderedDescending : NSOrderedSame;
+    }];
+    NSMutableArray<TweakItem *> *out = [NSMutableArray array];
+    NSMutableSet *urls = [NSMutableSet set];
+    for (TweakItem *it in hits) {
+        if (out.count == 8) break;
+        if ([urls containsObject:it.url]) continue;
+        [urls addObject:it.url];
+        [out addObject:it];
+    }
+    return out;
 }
 
 - (NSString *)completionFor:(NSString *)text inItems:(NSArray<TweakItem *> *)items url:(NSString **)url {

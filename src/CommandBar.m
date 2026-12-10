@@ -29,6 +29,7 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
 @class TweakResultsView;
 @protocol TweakResultsViewDelegate
 - (void)resultsView:(TweakResultsView *)v activate:(NSInteger)row;
+- (void)resultsView:(TweakResultsView *)v remove:(NSInteger)row;
 - (NSImage *)iconForItem:(TweakItem *)item;
 @end
 
@@ -38,12 +39,22 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
 @property (nonatomic, weak) id<TweakResultsViewDelegate> delegate;
 @end
 
-@implementation TweakResultsView
+@implementation TweakResultsView {
+    NSInteger _hover;     // row under the pointer, -1 if none
+    BOOL _overRemove;     // pointer on that row's ✕
+}
 
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 
-- (void)setItems:(NSArray<TweakItem *> *)items { _items = [items copy]; _selected = items.count ? 0 : -1; self.needsDisplay = YES; }
+- (void)setItems:(NSArray<TweakItem *> *)items { _items = [items copy]; _selected = items.count ? 0 : -1; _hover = -1; self.needsDisplay = YES; }
+
+// History rows get a ✕ on hover that stops the bar suggesting them.
+static BOOL removable(TweakItem *it) { return it.kind == TweakItemHistory; }
+- (NSRect)removeRectForRow:(NSInteger)r {
+    NSRect row = [self rectForRow:r];
+    return NSMakeRect(NSMaxX(row) - 12 - 24, NSMidY(row) - 12, 24, 24);
+}
 - (void)setSelected:(NSInteger)s { _selected = s; self.needsDisplay = YES; }
 
 - (NSRect)rectForRow:(NSInteger)r {
@@ -59,17 +70,25 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
     [super updateTrackingAreas];
     for (NSTrackingArea *t in self.trackingAreas) [self removeTrackingArea:t];
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
-        options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil]];
+        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil]];
 }
 
 - (void)mouseMoved:(NSEvent *)e {
-    NSInteger r = [self rowAt:[self convertPoint:e.locationInWindow fromView:nil]];
+    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    NSInteger r = [self rowAt:p];
+    BOOL over = r >= 0 && removable(self.items[r]) && NSPointInRect(p, [self removeRectForRow:r]);
+    if (r != _hover || over != _overRemove) { _hover = r; _overRemove = over; self.needsDisplay = YES; }
     if (r >= 0 && r != self.selected) self.selected = r;
 }
 
+- (void)mouseExited:(NSEvent *)e { _hover = -1; _overRemove = NO; self.needsDisplay = YES; }
+
 - (void)mouseDown:(NSEvent *)e {
-    NSInteger r = [self rowAt:[self convertPoint:e.locationInWindow fromView:nil]];
-    if (r >= 0) [self.delegate resultsView:self activate:r];
+    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    NSInteger r = [self rowAt:p];
+    if (r < 0) return;
+    if (removable(self.items[r]) && NSPointInRect(p, [self removeRectForRow:r])) [self.delegate resultsView:self remove:r];
+    else [self.delegate resultsView:self activate:r];
 }
 
 - (void)drawRect:(NSRect)dirty {
@@ -117,6 +136,17 @@ static NSColor *detailColor(void) { return dyn(1, 0.58, 0, 0.64); }
 
         // Title — detail, with the detail truncated first.
         CGFloat x = NSMaxX(iconRect) + 16, maxX = NSMaxX(row) - 16;
+        if (r == _hover && removable(it)) {
+            NSRect xr = [self removeRectForRow:r];
+            if (_overRemove) {
+                [look.hover setFill];
+                [[NSBezierPath bezierPathWithRoundedRect:xr xRadius:6 yRadius:6] fill];
+            }
+            NSImage *xm = [[NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Remove from suggestions"]
+                           imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightSemibold]];
+            [self drawSymbol:xm in:xr tint:_overRemove ? label : detailC];
+            maxX = NSMinX(xr) - 8;
+        }
         NSString *right = it.kind == TweakItemCommand ? it.detail : nil;
         if (it.kind == TweakItemTab) {
             // "Switch to Tab" + arrow chip; bright when selected.
@@ -466,7 +496,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     _field.drawsBackground = NO;
     _field.focusRingType = NSFocusRingTypeNone;
     _field.font = [NSFont systemFontOfSize:22 weight:NSFontWeightMedium];
-    _field.placeholderString = @"Search or enter URL";
+    _field.placeholderString = @"Search or enter URL   ·   ! for tabs & bookmarks";
     _field.cell.scrollable = YES;
     _field.cell.wraps = NO;
     _field.delegate = self;
@@ -701,6 +731,20 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 
 - (void)resultsView:(TweakResultsView *)v activate:(NSInteger)row { [self activateRow:row forceNewTab:NO]; }
 
+- (void)resultsView:(TweakResultsView *)v remove:(NSInteger)row {
+    [self.sources hideSuggestion:v.items[row].url];
+    // Drop an inline completion that may have come from the removed page, then re-rank.
+    NSText *ed = self.field.currentEditor;
+    if (ed && ![ed.string isEqualToString:self.typed]) {
+        ed.string = self.typed;
+        ed.selectedRange = NSMakeRange(self.typed.length, 0);
+    }
+    self.completionText = nil;
+    self.completionURL = nil;
+    self.suppressCompletion = YES;
+    [self runQuery];
+}
+
 - (void)activateRow:(NSInteger)row forceNewTab:(BOOL)forceNewTab {
     NSWindow *w = self.host;
     TweakItem *it = row >= 0 && row < (NSInteger)self.results.items.count ? self.results.items[row] : nil;
@@ -708,10 +752,12 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     [self close];
     if (!it) {
         // Nothing listed (e.g. ⌘L with the URL untouched): treat the field as an address/search.
-        if (!typedText.length) return;
+        // A "!" tab/bookmark query with no match searches the words, not "!words".
+        NSString *t = [typedText hasPrefix:@"!"] ? [[typedText substringFromIndex:1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] : typedText;
+        if (!t.length) return;
         it = [TweakItem new];
         it.kind = TweakItemURL;
-        it.url = TweakResolveURL(typedText) ?: [self.sources searchURLFor:typedText];  // the user's search engine, not Google
+        it.url = TweakResolveURL(t) ?: [self.sources searchURLFor:t];  // the user's search engine, not Google
     }
     // An inline completion, accepted or not, goes where its page was (keeping http and the port).
     BOOL completion = self.completionURL && [typedText.lowercaseString isEqualToString:self.completionText];
