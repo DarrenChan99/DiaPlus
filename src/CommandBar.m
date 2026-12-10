@@ -496,7 +496,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     _field.drawsBackground = NO;
     _field.focusRingType = NSFocusRingTypeNone;
     _field.font = [NSFont systemFontOfSize:22 weight:NSFontWeightMedium];
-    _field.placeholderString = @"Search or enter URL   ·   ! for tabs & bookmarks";
+    _field.placeholderString = @"Search or enter URL";
     _field.cell.scrollable = YES;
     _field.cell.wraps = NO;
     _field.delegate = self;
