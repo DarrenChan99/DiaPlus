@@ -481,6 +481,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 @property (nonatomic, copy) NSString *shownQuery;       // the query the listed results belong to
 @property (nonatomic) NSInteger keepRow;                // after a ✕ removal: row to stay on, else -1
 @property (nonatomic, strong) NSTimer *spaceTimer;      // while shown: follows space switches
+@property (nonatomic, copy) NSString *filledURL;        // the page URL ⌘L put in the field
 @end
 
 @implementation TweakCommandBar
@@ -591,6 +592,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     }
     self.field.stringValue = initial;
     self.typed = initial;
+    self.filledURL = initial;
     self.completionText = nil;
     self.completionURL = nil;
     self.shownQuery = nil;
@@ -620,6 +622,18 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 - (void)followSpace {
     if (!self.panel.isVisible || !self.host) { [self.spaceTimer invalidate]; return; }
     if (![self.sources reloadIfSpaceChangedInWindow:self.host]) return;
+    // ⌘L opened with the old space's page in the field: show the new space's, or Enter would load
+    // the old page over it. Leave anything the user has typed.
+    if (self.mode == TweakCommandBarCurrentTab && [self.typed isEqualToString:self.filledURL]) {
+        NSString *u = TweakURLForWindow(self.host);
+        if (!u.length || [u hasPrefix:@"dia://"]) u = @"";
+        self.field.stringValue = u;
+        self.typed = u;
+        self.filledURL = u;
+        self.completionText = nil;
+        self.completionURL = nil;
+        [self.field.currentEditor selectAll:nil];
+    }
     self.strip.nodes = self.sources.barNodes;
     [self.stripScroll.contentView scrollToPoint:NSZeroPoint];
     [self.stripScroll reflectScrolledClipView:self.stripScroll.contentView];
