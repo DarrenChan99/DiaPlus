@@ -29,6 +29,7 @@ static NSAppleEventDescriptor *inWindow(NSWindow *w, NSString *body) {
 
 static NSWindow *browserWindow(void) {
     NSWindow *w = NSApp.keyWindow ?: NSApp.mainWindow;
+    if (w.parentWindow) w = w.parentWindow;   // the command bar is key while it's open
     return [NSStringFromClass(w.class) isEqualToString:@"Window.PlatformWindow"] ? w : nil;
 }
 

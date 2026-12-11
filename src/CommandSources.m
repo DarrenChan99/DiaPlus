@@ -52,6 +52,12 @@ static id activeScriptProfile(NSWindow *window) {
     return p;
 }
 
+static NSString *activeSpaceName(NSWindow *window) {
+    id name = nil;
+    @try { name = [activeScriptProfile(window) valueForKey:@"name"]; } @catch (__unused NSException *e) {}
+    return [name isKindOfClass:NSString.class] ? name : nil;
+}
+
 NSString *TweakProfileDirFor(NSWindow *window) {
     NSDictionary *profile = [localState()[@"profile"] isKindOfClass:NSDictionary.class] ? localState()[@"profile"] : nil;
     NSString *name = nil;
@@ -64,6 +70,9 @@ NSString *TweakProfileDirFor(NSWindow *window) {
             id entry = info[dir];
             if ([entry isKindOfClass:NSDictionary.class] && [entry[@"name"] isEqual:name] && existingProfile(dir)) return existingProfile(dir);
         }
+    // A space with no profile of its own name (e.g. "Main") lives in Dia's default profile. Not last_used:
+    // Chromium writes that lazily, so it can still name the space you just left.
+    if (window) return existingProfile([NSUserDefaults.standardUserDefaults stringForKey:@"defaultProfileDirectoryBasename"]) ?: existingProfile(@"Default") ?: existingProfile(profile[@"last_used"]) ?: [userDataRoot() stringByAppendingPathComponent:@"Default"];
     return existingProfile(profile[@"last_used"]) ?: [userDataRoot() stringByAppendingPathComponent:@"Default"];
 }
 
@@ -131,6 +140,7 @@ NSString *TweakShortcutString(NSMenuItem *item) {
     dispatch_queue_t _queue;
     _Atomic NSUInteger _generation;  // read on the history queue to skip superseded queries
     NSCache<NSString *, id> *_icons;
+    NSString *_spaceName;   // the space the loaded tabs/bookmarks belong to
 }
 
 - (instancetype)init {
@@ -145,13 +155,26 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 - (void)prepareForWindow:(NSWindow *)window {
     _commands = [self loadCommands];
     _pages = [self loadPages];
+    [_icons removeAllObjects];   // drop remembered misses: sites may have icons by now
+    [self loadSpaceForWindow:window];
+}
+
+// What depends on the focused space: its tabs, bookmarks, search engine and current page.
+- (void)loadSpaceForWindow:(NSWindow *)window {
+    _spaceName = activeSpaceName(window);
     _tabs = [self loadTabsForWindow:window];
     NSString *dir = TweakProfileDirFor(window);
     self.profileDir = dir;
     [self loadProfile];
     _activeURL = TweakURLForWindow(window);
-    [_icons removeAllObjects];   // drop remembered misses: sites may have icons by now
     [TweakCommandSources learnSiteIconsIn:dir];
+}
+
+- (BOOL)reloadIfSpaceChangedInWindow:(NSWindow *)window {
+    NSString *name = activeSpaceName(window);
+    if (!name || [name isEqualToString:_spaceName]) return NO;
+    [self loadSpaceForWindow:window];
+    return YES;
 }
 
 // Bookmarks and the search engine for profileDir, parsed again only when their files change,

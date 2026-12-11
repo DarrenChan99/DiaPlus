@@ -27,6 +27,8 @@ typedef NS_ENUM(NSInteger, TweakItemKind) {
 @interface TweakCommandSources : NSObject
 // Snapshot of commands, tabs, bookmarks taken when the bar opens.
 - (void)prepareForWindow:(NSWindow *)window;
+// Reloads tabs, bookmarks and search engine if `window` has switched space since; YES if it did.
+- (BOOL)reloadIfSpaceChangedInWindow:(NSWindow *)window;
 // The bookmarks bar's nodes, raw from Chromium's Bookmarks JSON: {type: url|folder, name, url, children}.
 @property (nonatomic, readonly) NSArray<NSDictionary *> *barNodes;
 // Ranked results for a query. History is queried off the main thread; `done` runs on main.

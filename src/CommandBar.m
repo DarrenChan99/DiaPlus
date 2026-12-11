@@ -480,6 +480,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 @property (nonatomic, copy) NSString *completionURL;    // where that goes
 @property (nonatomic, copy) NSString *shownQuery;       // the query the listed results belong to
 @property (nonatomic) NSInteger keepRow;                // after a ✕ removal: row to stay on, else -1
+@property (nonatomic, strong) NSTimer *spaceTimer;      // while shown: follows space switches
 @end
 
 @implementation TweakCommandBar
@@ -607,6 +608,23 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
     // Current-tab mode starts with the URL selected and no list (like Arc's ⌘L).
     if (mode == TweakCommandBarNewTab) [self runQuery];
     else [self showItems:@[]];
+    // Dia posts nothing when the space changes (swipe, click, ⌃→), so check while the bar is up.
+    // ponytail: 0.15 s poll of one KVC read; switch to a Dia notification if one turns up.
+    [self.spaceTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    self.spaceTimer = [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(__unused NSTimer *t) {
+        [weakSelf followSpace];
+    }];
+}
+
+- (void)followSpace {
+    if (!self.panel.isVisible || !self.host) { [self.spaceTimer invalidate]; return; }
+    if (![self.sources reloadIfSpaceChangedInWindow:self.host]) return;
+    self.strip.nodes = self.sources.barNodes;
+    [self.stripScroll.contentView scrollToPoint:NSZeroPoint];
+    [self.stripScroll reflectScrolledClipView:self.stripScroll.contentView];
+    [self updateStripFade];
+    if (self.shownQuery) [self runQuery];   // the list showing belongs to the old space
 }
 
 // The theme is read on every open, so a change in Settings shows on the next ⌘T.
@@ -695,6 +713,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 }
 
 - (void)close {
+    [self.spaceTimer invalidate];
     [self.host removeChildWindow:self.panel];
     [self.panel orderOut:nil];
     [self.host makeKeyAndOrderFront:nil];
@@ -703,6 +722,7 @@ static NSArray<NSDictionary *> *children(NSDictionary *n) {
 - (void)windowDidResignKey:(NSNotification *)n {
     // Clicking outside closes it, like Arc; the window that took key keeps it.
     if (!self.panel.isVisible) return;
+    [self.spaceTimer invalidate];
     [self.host removeChildWindow:self.panel];
     [self.panel orderOut:nil];
 }
