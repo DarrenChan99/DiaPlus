@@ -1,5 +1,7 @@
 // Shared helpers for daypatch.
 #import <AppKit/AppKit.h>
+#import "TimerParse.h"
+#import "FocusRules.h"
 
 typedef NS_ENUM(NSInteger, TweakURLBarMode) {
     TweakURLBarModeTop = 0,      // Dia's stock bar above each pane
@@ -97,6 +99,26 @@ BOOL TweakNavBarShouldHideInWindow(NSWindow *window);
 void TweakNavBarPerform(NSWindow *window, NSInteger index);  // 0 back, 1 forward, 2 reload
 BOOL TweakNavBarOpenEditor(NSWindow *window, NSRect anchorInWindow);  // Dia's URL editor, placed at anchor
 void TweakSidebarInstall(void);
+void TweakDownloadsInstall(void);
+
+// Timer (Timer.m): footer button in Dia's left footer slot, panel, Now shelf, done card.
+void TweakTimerInstall(void);
+BOOL TweakTimerAvailable(void);
+BOOL TweakTimerTogglePanel(NSWindow *window);   // ⌥⌘T; NO if that window has no timer button
+
+// Lock-in (LockIn.m): footer button in Dia's right footer slot, session engine.
+void TweakLockInInstall(void);
+BOOL TweakLockInAvailable(void);
+extern NSNotificationName const TweakLockInDidChangeNotification;
+
+// Tab groups (Tabs.m). groups: @{groupId, title, sessionIds} in Dia order; sessionIdByURL omits ambiguous URLs.
+void TweakTabsGroupsSnapshot(NSWindow *window, void (^body)(NSArray<NSDictionary *> *groups, NSDictionary<NSString *, NSNumber *> *sessionIdByURL));
+void TweakTabsLock(NSWindow *window, NSArray<NSNumber *> *sessionIds, void (^done)(NSString *groupId));   // one collapsed "Locked" group
+void TweakTabsRestore(NSWindow *window, NSArray<NSDictionary *> *entries, void (^done)(void));          // @{sessionId, groupId?}
+
+// Sidebar URL pill notice (Sidebar.m): lock glyph + text in `tint` for 2 s with one shake; NO if no pill.
+BOOL TweakSidebarShowNotice(NSWindow *window, NSString *text, NSColor *tint);
+BOOL TweakDownloadsAvailable(void);       // Dia's downloads button class was found
 BOOL TweakSidebarHasURLBar(NSWindow *window);
 BOOL TweakSidebarFocusURLBar(NSWindow *window);
 void TweakPreferencesInstall(void);

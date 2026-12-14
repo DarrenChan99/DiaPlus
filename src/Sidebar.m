@@ -4,6 +4,7 @@
 // anchored over the pill instead of the top bar.
 #import "Common.h"
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
 
 static NSString *const kHeaderClass = @"TabSidebar.SidebarHeaderView";
 static const CGFloat kRowHeight = 40;   // pill 30 + 2 top + 8 bottom
@@ -32,6 +33,8 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 @property (nonatomic, strong) NSTextField *label;
 @property (nonatomic, copy) NSString *currentURL;
 @property (nonatomic) BOOL hovering;
+@property (nonatomic) NSUInteger noticeToken;   // non-zero while a notice replaces the URL
+- (void)showNotice:(NSString *)text tint:(NSColor *)tint;
 @end
 
 @implementation TweakSidebarURLBar
@@ -91,6 +94,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 }
 
 - (void)refresh {
+    if (self.noticeToken) return;   // a notice owns the pill for its 2 s
     NSString *u = TweakURLForWindow(self.window);
     if ([u isEqualToString:self.currentURL] && self.label.stringValue.length) return;
     self.currentURL = u;
@@ -109,6 +113,36 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 }
 
 - (void)forceRefresh { self.currentURL = nil; self.label.stringValue = @""; [self refresh]; }
+
+// Lock glyph + text in `tint`, one shake (or a short dip with Reduce Motion), back to the URL after 2 s.
+- (void)showNotice:(NSString *)text tint:(NSColor *)tint {
+    NSUInteger token = ++_noticeToken;
+    self.icon.image = [NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:nil];
+    self.icon.contentTintColor = tint;
+    self.label.stringValue = text;
+    self.label.textColor = tint;
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        self.pill.layer.backgroundColor = [tint colorWithAlphaComponent:0.16].CGColor;
+    }];
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        a.fromValue = @0.5; a.toValue = @1; a.duration = 0.15;
+        [self.pill.layer addAnimation:a forKey:@"notice"];
+    } else {
+        CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+        a.values = @[@0, @-6, @6, @-4, @4, @-2, @0];
+        a.duration = 0.32;
+        [self.pill.layer addAnimation:a forKey:@"notice"];
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self.noticeToken != token) return;   // a newer notice took over
+        self.noticeToken = 0;
+        self.label.textColor = NSColor.labelColor;
+        self.icon.contentTintColor = NSColor.secondaryLabelColor;
+        [self updateAppearance];
+        [self forceRefresh];
+    });
+}
 
 - (BOOL)openEditor {
     if (TweakCommandBarCurrentStyle() == TweakCommandBarStyleNative) return TweakCommandBarShow(self.window, NO);
@@ -294,6 +328,13 @@ static void noteVisibility(NSView *c) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
         });
+}
+
+BOOL TweakSidebarShowNotice(NSWindow *window, NSString *text, NSColor *tint) {
+    TweakSidebarURLBar *bar = visibleBar(window);
+    if (!bar || !text.length) return NO;
+    [bar showNotice:text tint:tint ?: NSColor.labelColor];
+    return YES;
 }
 
 BOOL TweakSidebarFocusURLBar(NSWindow *window) { return [visibleBar(window) openEditor]; }

@@ -25,6 +25,9 @@ static BOOL hasScriptingWindows(void) {
 void TweakHealthWrite(void) {
     NSDictionary *checks = @{
         @"URL bar hiding": @(NSClassFromString(@"ContentPane.ContentPaneView") && NSClassFromString(@"NavigationBar.NavigationBarView")),
+        @"Downloads panel": @(TweakDownloadsAvailable()),
+        @"Timer button": @(TweakTimerAvailable()),
+        @"Lock-in button": @(TweakLockInAvailable()),
         @"Sidebar URL bar": @(TweakFindClass(@"_TtC10TabSidebar", @"SidebarContainerRootView") != nil),
         @"Settings pane": @(hasMethod(@"Preferences.SidebarListView", @selector(tableView:viewForTableColumn:row:))),
         @"Command bar": @(hasScriptingWindows()),

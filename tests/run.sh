@@ -15,6 +15,16 @@ pass "daypatch.dylib builds"
 swiftc -O -swift-version 5 -module-name DiaPlus -target arm64-apple-macos14 -o "$WORK/DiaPlus" "$ROOT"/companion/Sources/*.swift
 pass "companion builds"
 
+# Timer input parser (Foundation only).
+clang -fobjc-arc -O0 -Wall -Werror -framework Foundation -I"$ROOT/src" -o "$WORK/timer_parse" "$ROOT/tests/timer_parse.m" "$ROOT/src/TimerParse.m"
+"$WORK/timer_parse"
+pass "timer parse"
+
+# Site-list rules (Foundation only).
+clang -fobjc-arc -O0 -Wall -Werror -framework Foundation -I"$ROOT/src" -o "$WORK/focus_rules" "$ROOT/tests/focus_rules.m" "$ROOT/src/FocusRules.m"
+"$WORK/focus_rules"
+pass "focus rules"
+
 # 2. insert-dylib adds a weak load command and the binary still runs.
 clang -O2 -o "$WORK/insert-dylib" "$ROOT/tools/insert-dylib.c"
 printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > "$WORK/hello.c"

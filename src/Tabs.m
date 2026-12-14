@@ -253,3 +253,184 @@ void TweakTabsSnapshot(NSWindow *window, NSSet<NSNumber *> *only, TweakTabsSnaps
         });
     });
 }
+
+#pragma mark - Lock-in helpers
+
+static NSInteger sessionIdOf(id wc) {
+    @try { return ((NSInteger (*)(id, SEL))objc_msgSend)([wc valueForKey:@"sessionId"], @selector(identifier)); }
+    @catch (__unused NSException *e) { return -1; }
+}
+
+// The window's browsers that have a delegate (normally one per profile).
+static NSArray *browsersForWindow(NSWindow *window) {
+    NSMutableOrderedSet *set = [NSMutableOrderedSet orderedSet];
+    for (id wc in gOwners.keyEnumerator.allObjects) {
+        id b = [gOwners objectForKey:wc];
+        @try { if (b && [gDelegates objectForKey:b] && [[b valueForKey:@"windowIdentifier"] isEqual:window.identifier]) [set addObject:b]; }
+        @catch (__unused NSException *e) {}
+    }
+    return set.array;
+}
+
+// The browser owning the web contents with this session id, in this window.
+static id ownerOfSession(NSWindow *window, NSNumber *sid) {
+    for (id wc in gOwners.keyEnumerator.allObjects) {
+        id b = [gOwners objectForKey:wc];
+        @try { if (b && sessionIdOf(wc) == sid.integerValue && [[b valueForKey:@"windowIdentifier"] isEqual:window.identifier]) return b; }
+        @catch (__unused NSException *e) {}
+    }
+    return nil;
+}
+
+// Dia's tab groups for a browser (ArcTabGroupInfo), then `body` on the main queue.
+static void groupsOfBrowser(id browser, void (^body)(NSArray *groups)) {
+    id delegate = [gDelegates objectForKey:browser];
+    if (![delegate respondsToSelector:@selector(browser:getAllTabGroupsWithCompletion:)]) { dispatch_async(dispatch_get_main_queue(), ^{ body(@[]); }); return; }
+    ((void (*)(id, SEL, id, id))objc_msgSend)(delegate, @selector(browser:getAllTabGroupsWithCompletion:), browser, ^(NSArray *groups) {
+        dispatch_async(dispatch_get_main_queue(), ^{ body(groups ?: @[]); });
+    });
+}
+
+void TweakTabsGroupsSnapshot(NSWindow *window, void (^body)(NSArray<NSDictionary *> *, NSDictionary<NSString *, NSNumber *> *)) {
+    // Scripting lists the active profile's tabs; only their URLs count as "this space".
+    NSCountedSet *wanted = [NSCountedSet set];
+    NSMutableSet *pinned = [NSMutableSet set];
+    @try {
+        for (id sw in [NSApp valueForKey:@"appleScriptWindows"]) {
+            if (![[sw valueForKey:@"windowId"] isEqual:window.identifier]) continue;
+            for (id t in [sw valueForKey:@"appleScriptTabs"]) {
+                NSString *url = urlString([t valueForKey:@"URL"]);
+                if (!url) continue;
+                [wanted addObject:url];
+                if ([[t valueForKey:@"isPinned"] boolValue]) [pinned addObject:url];
+            }
+        }
+    } @catch (__unused NSException *e) {}
+
+    NSMutableSet<NSNumber *> *mine = [NSMutableSet set];
+    NSMutableDictionary<NSString *, NSNumber *> *byURL = [NSMutableDictionary dictionary];
+    NSCountedSet *found = [NSCountedSet set];
+    for (id wc in gOwners.keyEnumerator.allObjects) {
+        id browser = [gOwners objectForKey:wc];
+        @try {
+            if (![[browser valueForKey:@"windowIdentifier"] isEqual:window.identifier]) continue;
+            NSString *url = urlString([wc valueForKey:@"url"]);
+            NSInteger sid = sessionIdOf(wc);
+            if (!url || sid < 0 || ![wanted containsObject:url]) continue;
+            [found addObject:url];
+            [mine addObject:@(sid)];
+            byURL[url] = @(sid);
+        } @catch (__unused NSException *e) {}
+    }
+    // Ambiguous URLs (open twice, or also in another profile) can't be told apart.
+    NSMutableDictionary<NSString *, NSNumber *> *map = [NSMutableDictionary dictionary];
+    for (NSString *url in byURL)
+        if ([found countForObject:url] == 1 && [wanted countForObject:url] == 1 && ![pinned containsObject:url]) map[url] = byURL[url];
+
+    NSArray *browsers = browsersForWindow(window);
+    NSMutableArray *out = [NSMutableArray array];
+    __block void (^next)(NSUInteger);
+    void (^step)(NSUInteger) = ^(NSUInteger i) {
+        if (i >= browsers.count) {
+            // Hold what we need: clearing `next` frees this very block and its captures.
+            void (^b)(NSArray *, NSDictionary *) = body; NSArray *o = out; NSDictionary *m = map;
+            next = nil; b(o, m); return;
+        }
+        groupsOfBrowser(browsers[i], ^(NSArray *groups) {
+            for (id g in groups) {
+                @try {
+                    NSString *gid = [g valueForKey:@"groupId"], *title = [g valueForKey:@"title"];
+                    NSArray *sids = [g valueForKey:@"tabSessionIds"];
+                    if (![gid isKindOfClass:NSString.class] || ![sids isKindOfClass:NSArray.class]) continue;
+                    BOOL inSpace = NO;
+                    for (NSNumber *s in sids) if ([mine containsObject:s]) { inSpace = YES; break; }
+                    if (!inSpace) continue;
+                    NSMutableDictionary *rec = [@{@"groupId": gid, @"title": [title isKindOfClass:NSString.class] ? title : @"", @"sessionIds": sids} mutableCopy];
+                    id color = [g valueForKey:@"color"], collapsed = [g valueForKey:@"collapsed"];
+                    if ([color isKindOfClass:NSNumber.class] || [color isKindOfClass:NSString.class]) rec[@"color"] = color;
+                    if ([collapsed isKindOfClass:NSNumber.class]) rec[@"collapsed"] = collapsed;
+                    [out addObject:rec];
+                } @catch (__unused NSException *e) {}
+            }
+            next(i + 1);
+        });
+    };
+    next = step;
+    next(0);
+}
+
+void TweakTabsLock(NSWindow *window, NSArray<NSNumber *> *sessionIds, void (^done)(NSString *)) {
+    id browser = sessionIds.count ? ownerOfSession(window, sessionIds.firstObject) : nil;
+    id delegate = browser ? [gDelegates objectForKey:browser] : nil;
+    Class propsClass = NSClassFromString(@"ArcTabGroupProperties");
+    if (!delegate || !propsClass) { NSLog(@"[daypatch] lock: no browser or ArcTabGroupProperties"); dispatch_async(dispatch_get_main_queue(), ^{ done(nil); }); return; }
+    id props = [propsClass new];
+    @try { [props setValue:@"Locked" forKey:@"title"]; [props setValue:@YES forKey:@"collapsed"]; }
+    @catch (NSException *e) { NSLog(@"[daypatch] lock props: %@", e); }
+    ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(delegate, @selector(browser:createTabGroupWithSessionIds:properties:completion:),
+        browser, sessionIds, props, ^(__unused id result) {
+            // Find the new group by its first member rather than guessing the result's type.
+            groupsOfBrowser(browser, ^(NSArray *groups) {
+                NSString *gid = nil;
+                for (id g in groups) {
+                    @try {
+                        if ([[g valueForKey:@"tabSessionIds"] containsObject:sessionIds.firstObject]) gid = [g valueForKey:@"groupId"];
+                    } @catch (__unused NSException *e) {}
+                }
+                done([gid isKindOfClass:NSString.class] ? gid : nil);
+            });
+        });
+}
+
+void TweakTabsRestore(NSWindow *window, NSArray<NSDictionary *> *entries, void (^done)(void)) {
+    // Tabs that no longer exist (closed meanwhile) drop out.
+    id browser = nil;
+    NSMutableArray<NSString *> *order = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSMutableArray *> *byGroup = [NSMutableDictionary dictionary];
+    NSMutableArray *loose = [NSMutableArray array];
+    for (NSDictionary *e in entries) {
+        NSNumber *sid = e[@"sessionId"];
+        id owner = [sid isKindOfClass:NSNumber.class] ? ownerOfSession(window, sid) : nil;
+        if (!owner) continue;
+        browser = browser ?: owner;
+        NSString *gid = e[@"groupId"];
+        if ([gid isKindOfClass:NSString.class] && gid.length) {
+            if (!byGroup[gid]) { byGroup[gid] = [NSMutableArray array]; [order addObject:gid]; }
+            [byGroup[gid] addObject:sid];
+        } else [loose addObject:sid];
+    }
+    id delegate = browser ? [gDelegates objectForKey:browser] : nil;
+    if (!delegate) { dispatch_async(dispatch_get_main_queue(), ^{ done(); }); return; }
+    // How each group looked, so one Dia dropped when it emptied can be rebuilt.
+    NSMutableDictionary<NSString *, NSDictionary *> *looks = [NSMutableDictionary dictionary];
+    for (NSDictionary *e in entries) if ([e[@"groupId"] isKindOfClass:NSString.class] && !looks[e[@"groupId"]]) looks[e[@"groupId"]] = e;
+    groupsOfBrowser(browser, ^(NSArray *groups) {
+    NSMutableSet *alive = [NSMutableSet set];
+    for (id g in groups) { @try { id gid = [g valueForKey:@"groupId"]; if (gid) [alive addObject:gid]; } @catch (__unused NSException *e) {} }
+    Class propsClass = NSClassFromString(@"ArcTabGroupProperties");
+    // One call at a time: Dia applies group changes in order.
+    __block void (^next)(NSUInteger);
+    void (^step)(NSUInteger) = ^(NSUInteger i) {
+        void (^after)(id) = ^(__unused id result) { dispatch_async(dispatch_get_main_queue(), ^{ next(i + 1); }); };
+        if (i < order.count && ![alive containsObject:order[i]] && propsClass) {
+            NSDictionary *look = looks[order[i]];
+            id props = [propsClass new];
+            @try {
+                [props setValue:look[@"title"] ?: @"" forKey:@"title"];
+                if (look[@"color"]) [props setValue:look[@"color"] forKey:@"color"];
+                if (look[@"collapsed"]) [props setValue:look[@"collapsed"] forKey:@"collapsed"];
+            } @catch (NSException *e) { NSLog(@"[daypatch] restore props: %@", e); }
+            ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(delegate, @selector(browser:createTabGroupWithSessionIds:properties:completion:),
+                browser, byGroup[order[i]], props, after);
+        } else if (i < order.count) {
+            ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(delegate, @selector(browser:addTabsToGroupWithId:sessionIds:completion:),
+                browser, order[i], byGroup[order[i]], after);
+        } else if (i == order.count && loose.count) {
+            ((void (*)(id, SEL, id, id, id))objc_msgSend)(delegate, @selector(browser:removeTabsFromGroupWithSessionIds:completion:),
+                browser, loose, ^(__unused id result) { dispatch_async(dispatch_get_main_queue(), ^{ next(i + 1); }); });
+        } else { void (^d)(void) = done; next = nil; d(); }   // `d` outlives this block once `next` drops it
+    };
+    next = step;
+    next(0);
+    });
+}

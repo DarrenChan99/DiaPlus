@@ -9,6 +9,9 @@ static void installKeyMonitor(void) {
                                                        NSEventModifierFlagOption | NSEventModifierFlagShift);
         NSString *key = e.charactersIgnoringModifiers.lowercaseString;
         if (TweakShortcutsHandle(e)) return nil;
+        if (mods == (NSEventModifierFlagOption | NSEventModifierFlagCommand) && [key isEqualToString:@"t"] &&
+            TweakTimerTogglePanel(e.window ?: NSApp.keyWindow))
+            return nil;
         if (mods == (NSEventModifierFlagControl | NSEventModifierFlagCommand) && [key isEqualToString:@"u"]) {
             [TweakSettings toggleHiding];
             return nil;
@@ -44,6 +47,9 @@ __attribute__((constructor)) static void init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         TweakNavBarInstall();
         TweakSidebarInstall();
+        TweakDownloadsInstall();
+        TweakTimerInstall();
+        TweakLockInInstall();
         TweakPreferencesInstall();
         TweakPaletteInstall();
         installKeyMonitor();
