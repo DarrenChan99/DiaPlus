@@ -1012,6 +1012,7 @@ static NSArray<NSColor *> *groupColors(void) {
     else if (self.editId && siteById(self.editId)) [self buildEditor];
     else { self.editId = nil; [self buildStart]; }
     self.preferredContentSize = v.frame.size;
+    if (self.popover.isShown) self.popover.contentSize = v.frame.size;   // like Timer/Downloads: the popover won't follow on its own
 }
 
 - (void)updateNote {
@@ -1264,7 +1265,7 @@ static NSArray<NSColor *> *groupColors(void) {
     __weak typeof(self) weakSelf = self;
     for (NSString *d in doms) {
         NSTextField *t = label(d, 12, NSFontWeightMedium, NSColor.labelColor);
-        CGFloat tw = MIN(ceil(t.intrinsicContentSize.width), inner - 40), cw = 10 + tw + 4 + 18 + 2;
+        CGFloat tw = MIN(ceil(t.intrinsicContentSize.width) + 4, inner - 40), cw = 10 + tw + 4 + 18 + 2;
         if (x > 0 && x + cw > inner) { x = 0; y += h + 4; }
         NSView *chip = [[NSView alloc] initWithFrame:NSMakeRect(x, y, cw, h)];
         chip.wantsLayer = YES;

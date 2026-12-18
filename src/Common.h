@@ -170,3 +170,6 @@ void TweakAgentInstall(void);
 void TweakAgentOrganize(NSWindow *window);     // "Organize Tabs with AI"
 void TweakAgentTabCreated(id webContents);     // from Tabs.m: maybe place it once it settles
 void TweakAgentEditPreferences(void);
+// ⌘G (GroupShortcut.m): current or selected tabs into a new group via Dia's own command.
+void TweakGroupShortcutInstall(void);
+BOOL TweakGroupSelectedTabs(NSWindow *window);
