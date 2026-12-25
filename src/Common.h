@@ -129,6 +129,15 @@ NSArray<NSString *> *TweakAIHosts(void);
 NSArray<NSString *> *TweakTelemetryHosts(void);
 void TweakPerformanceInstall(void);   // call before main()
 NSArray<NSString *> *TweakPerformanceSwitches(void);
+// Tab sleep (TabSleep.m): unloads pages left in the background.
+extern NSString *const TweakKeyTabSleep;
+extern NSString *const TweakKeyTabSleepMinutes;
+extern NSString *const TweakKeyTabSleepNever;    // array of domains
+BOOL TweakTabSleepAvailable(void);
+void TweakTabSleepInstall(void);
+// Hardware video (VideoFormat.m): the launch switch that keeps YouTube off AV1, or nil if not needed.
+extern NSString *const TweakKeyHardwareVideo;
+NSString *TweakHardwareVideoSwitch(void);
 void TweakPaletteInstall(void);
 void TweakHandoffInstall(void);       // "Use Passkeys in Original Dia…"
 void TweakSiteIconsInstall(void);     // the command bar's own copy of site favicons
@@ -157,6 +166,7 @@ BOOL TweakShortcutsHandle(NSEvent *keyDown);
 // Tab tidying (Tabs.m), for the window's active profile.
 void TweakTabsInstall(void);   // call before main()
 BOOL TweakTabsAvailable(void);
+NSArray *TweakTabsLivePages(void);   // every ArcWebContents Dia has made for a tab, asleep or not
 void TweakTabsSortByDomain(NSWindow *window);
 void TweakTabsGroupByDomain(NSWindow *window);
 // request: {"tabs":[{id,title,host,path}], "groups":[{title,count}]}; apply runs the agent's actions.

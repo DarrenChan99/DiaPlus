@@ -55,6 +55,8 @@ void TweakTabsInstall(void) {
     origDidRestore = (void *)TweakHook(chromium, @selector(browser:didRestoreWebContents:withSessionId:), (IMP)hookedDidRestore);
 }
 
+NSArray *TweakTabsLivePages(void) { return gOwners.keyEnumerator.allObjects ?: @[]; }
+
 BOOL TweakTabsAvailable(void) {
     return origSetDelegate && origDidCreate && origDidRestore &&
         [NSClassFromString(@"ADK.ChromiumBrowser") instancesRespondToSelector:@selector(browser:createTabGroupWithSessionIds:properties:completion:)];

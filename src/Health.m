@@ -32,6 +32,7 @@ void TweakHealthWrite(void) {
         @"Settings pane": @(hasMethod(@"Preferences.SidebarListView", @selector(tableView:viewForTableColumn:row:))),
         @"Command bar": @(hasScriptingWindows()),
         @"Tab sorting": @(TweakTabsAvailable()),
+        @"Tab sleep": @(TweakTabSleepAvailable()),
         @"New tab without a tab": @(hasMethod(@"ArcWebContentsNavigationController", @selector(load:initiatorOrigin:transition:fromAddressBar:typedWithHttpScheme:))),
         @"Dia editor anchoring": @(TweakFindClass(@"_TtCC14DynamicPopover", @"RootView") != nil),
         @"Web engine blocking": @(hasMethod(@"ArcBrowserApplicationConfiguration", @selector(argv))),

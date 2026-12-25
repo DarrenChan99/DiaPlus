@@ -21,7 +21,7 @@ mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 
 # The patch itself.
 clang -dynamiclib -arch arm64 -fobjc-arc -O2 -Wall -Wno-unused-function \
-    -framework AppKit -framework QuartzCore -lsqlite3 -DDAYPATCH_VERSION="\"$VERSION\"" \
+    -framework AppKit -framework QuartzCore -framework VideoToolbox -framework CoreMedia -lsqlite3 -DDAYPATCH_VERSION="\"$VERSION\"" \
     -o "$OUT/Contents/Resources/daypatch.dylib" "$ROOT"/src/*.m
 cp "$ROOT/entitlements.plist" "$OUT/Contents/Resources/"
 echo "$VERSION" > "$OUT/Contents/Resources/VERSION"

@@ -60,6 +60,7 @@ __attribute__((constructor)) static void init(void) {
         TweakSiteIconsInstall();
         TweakAgentInstall();
         TweakGroupShortcutInstall();
+        TweakTabSleepInstall();
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *n) { showPatchedName(); }];
         NSLog(@"[daypatch] installed");

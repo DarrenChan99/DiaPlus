@@ -18,7 +18,7 @@ fi
 
 mkdir -p "$OUT"
 clang -dynamiclib -arch arm64 -fobjc-arc -O2 -Wall -Wno-unused-function \
-    -framework AppKit -framework QuartzCore -lsqlite3 -DDAYPATCH_VERSION="\"$(cat "$HERE/VERSION")\"" \
+    -framework AppKit -framework QuartzCore -framework VideoToolbox -framework CoreMedia -lsqlite3 -DDAYPATCH_VERSION="\"$(cat "$HERE/VERSION")\"" \
     -o "$OUT/daypatch.dylib" "$HERE"/src/*.m
 codesign -f -s - "$OUT/daypatch.dylib"
 

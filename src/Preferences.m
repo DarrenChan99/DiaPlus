@@ -1,6 +1,7 @@
 // Adds an "daypatch" pane to Dia's Settings window by appending a row to its
 // sidebar table and swapping our own form in when that row is selected.
 #import "Common.h"
+#import "SleepRules.h"
 #import <objc/runtime.h>
 
 static NSString *const kListClass = @"Preferences.SidebarListView";
@@ -48,6 +49,8 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 @property (nonatomic, strong) NSPopUpButton *modePopup;
 @property (nonatomic, strong) NSTextField *blockedLabel;
 @property (nonatomic, strong) NSPopUpButton *rendererPopup;
+@property (nonatomic, strong) NSPopUpButton *sleepPopup;
+@property (nonatomic, strong) NSTextField *neverSleepField;
 @property (nonatomic, strong) NSPopUpButton *commandBarPopup;
 @property (nonatomic, strong) NSPopUpButton *themePopup;
 @property (nonatomic, strong) NSPopUpButton *profileNumberPopup;
@@ -223,6 +226,27 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     _blockedLabel = [self label:@"" size:11 weight:NSFontWeightRegular color:NSColor.secondaryLabelColor];
     self.rowsByKey[TweakKeyBlockAI].firstObject.toolTip = [@"Blocked hosts:\n" stringByAppendingString:[TweakAIHosts() componentsJoinedByString:@"\n"]];
 
+    _sleepPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    for (NSNumber *m in @[@5, @15, @30, @60]) {
+        [_sleepPopup addItemWithTitle:m.integerValue == 60 ? @"1 hour" : [NSString stringWithFormat:@"%@ minutes", m]];
+        _sleepPopup.lastItem.tag = m.integerValue;
+    }
+    _sleepPopup.target = self;
+    _sleepPopup.action = @selector(sleepDelayChanged:);
+    _neverSleepField = [NSTextField textFieldWithString:@""];
+    _neverSleepField.placeholderString = @"claude.ai, example.com";
+    _neverSleepField.controlSize = NSControlSizeSmall;
+    _neverSleepField.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    _neverSleepField.target = self;
+    _neverSleepField.action = @selector(neverSleepChanged:);
+    _neverSleepField.cell.sendsActionOnEndEditing = YES;
+    [_neverSleepField.widthAnchor constraintEqualToConstant:200].active = YES;
+    NSView *sleepGroup = [self groupWithRows:@[
+        [self rowWithTitle:@"Put background tabs to sleep" detail:@"Frees a tab's memory and reloads it when you click it. Tabs you've typed in, and tabs with sound, calls or screen sharing, stay awake. Sleeping sites may not notify you." control:[self switchForKey:TweakKeyTabSleep] key:TweakKeyTabSleep],
+        [self rowWithTitle:@"Sleep after" detail:nil control:_sleepPopup key:TweakKeyTabSleepMinutes],
+        [self rowWithTitle:@"Never sleep" detail:@"Sites that always stay awake, separated by commas." control:_neverSleepField key:TweakKeyTabSleepNever],
+    ]];
+
     _rendererPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     for (NSArray *r in @[@[@"Chromium default", @0], @[@"16", @16], @[@"8", @8], @[@"4", @4]]) {
         [_rendererPopup addItemWithTitle:r[0]];
@@ -232,6 +256,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     _rendererPopup.action = @selector(rendererChanged:);
     NSView *perfGroup = [self groupWithRows:@[
         [self rowWithTitle:@"Turn off on-device AI" detail:@"Don't start Dia's local AI service process (about 40 MB), which otherwise classifies everything typed in the URL editor. Requires Hide AI features." control:[self switchForKey:TweakKeyDisableOnDeviceAI] key:TweakKeyDisableOnDeviceAI],
+        [self rowWithTitle:@"Hardware video on YouTube" detail:@"If this Mac can't decode AV1 in hardware, asks YouTube for VP9 or H.264: less CPU and memory, a little more data." control:[self switchForKey:TweakKeyHardwareVideo] key:TweakKeyHardwareVideo],
         [self rowWithTitle:@"Renderer process limit" detail:@"Tabs share processes above this number: less memory with many tabs, but one crash can take several tabs with it." control:_rendererPopup key:TweakKeyRendererLimit],
         [self rowWithTitle:@"Disable background networking" detail:@"Stops Chromium's background updaters (components, field trials). May delay Safe Browsing list updates." control:[self switchForKey:TweakKeyNoBackgroundNetworking] key:TweakKeyNoBackgroundNetworking],
     ]];
@@ -246,6 +271,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
         [self label:@"Shortcuts" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], shortcutsGroup,
         [self label:@"AI Tabs" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], aiGroup,
         [self label:@"Privacy" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], privacyGroup, _blockedLabel,
+        [self label:@"Tab sleep" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], sleepGroup,
         [self label:@"Performance" size:13 weight:NSFontWeightSemibold color:NSColor.labelColor], perfGroup, perfNote,
         footer,
     ]];
@@ -257,6 +283,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     [stack setCustomSpacing:20 afterView:shortcutsGroup];
     [stack setCustomSpacing:20 afterView:aiGroup];
     [stack setCustomSpacing:20 afterView:_blockedLabel];
+    [stack setCustomSpacing:20 afterView:sleepGroup];
     [stack setCustomSpacing:14 afterView:perfNote];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -281,6 +308,7 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
         [shortcutsGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [aiGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [privacyGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [sleepGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [perfGroup.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [footer.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
     ]];
@@ -326,6 +354,13 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
     [self.themePopup selectItemWithTag:TweakCommandBarCurrentTheme()];
     [self setRow:TweakKeyCommandBarTheme enabled:TweakCommandBarCurrentStyle() == TweakCommandBarStyleNative];
     [self.rendererPopup selectItemWithTag:[NSUserDefaults.standardUserDefaults integerForKey:TweakKeyRendererLimit]];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [self.sleepPopup selectItemWithTag:[d integerForKey:TweakKeyTabSleepMinutes]];
+    if (!self.neverSleepField.currentEditor) self.neverSleepField.stringValue = [[d stringArrayForKey:TweakKeyTabSleepNever] componentsJoinedByString:@", "] ?: @"";
+    BOOL canSleep = TweakTabSleepAvailable(), sleep = canSleep && [d boolForKey:TweakKeyTabSleep];
+    [self setRow:TweakKeyTabSleep enabled:canSleep];
+    [self setRow:TweakKeyTabSleepMinutes enabled:sleep];
+    [self setRow:TweakKeyTabSleepNever enabled:sleep];
     [self setRow:TweakKeyDisableOnDeviceAI enabled:[TweakSettings boolForKey:TweakKeyHideAI]];
     for (NSString *key in self.switches) self.switches[key].state = [TweakSettings boolForKey:key] ? NSControlStateValueOn : NSControlStateValueOff;
     [self setRow:TweakKeyRevealOnHover enabled:mode != TweakURLBarModeTop];
@@ -354,6 +389,14 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 }
 - (void)rendererChanged:(NSPopUpButton *)p {
     [NSUserDefaults.standardUserDefaults setInteger:p.selectedTag forKey:TweakKeyRendererLimit];
+    [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
+}
+- (void)sleepDelayChanged:(NSPopUpButton *)p {
+    [NSUserDefaults.standardUserDefaults setInteger:p.selectedTag forKey:TweakKeyTabSleepMinutes];
+    [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
+}
+- (void)neverSleepChanged:(NSTextField *)f {
+    [NSUserDefaults.standardUserDefaults setObject:TweakSleepParseSites(f.stringValue) forKey:TweakKeyTabSleepNever];
     [NSNotificationCenter.defaultCenter postNotificationName:TweakSettingsDidChangeNotification object:nil];
 }
 - (void)profileNumberChanged:(NSPopUpButton *)p {

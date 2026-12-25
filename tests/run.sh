@@ -9,7 +9,7 @@ pass() { echo "ok   $1"; }
 
 # 1. The patch and the companion compile without warnings.
 clang -dynamiclib -arch arm64 -fobjc-arc -O2 -Wall -Werror -Wno-unused-function \
-    -framework AppKit -framework QuartzCore -lsqlite3 -DDAYPATCH_VERSION="\"test\"" \
+    -framework AppKit -framework QuartzCore -framework VideoToolbox -framework CoreMedia -lsqlite3 -DDAYPATCH_VERSION="\"test\"" \
     -o "$WORK/daypatch.dylib" "$ROOT"/src/*.m
 pass "daypatch.dylib builds"
 swiftc -O -swift-version 5 -module-name DiaPlus -target arm64-apple-macos14 -o "$WORK/DiaPlus" "$ROOT"/companion/Sources/*.swift
@@ -24,6 +24,11 @@ pass "timer parse"
 clang -fobjc-arc -O0 -Wall -Werror -framework Foundation -I"$ROOT/src" -o "$WORK/focus_rules" "$ROOT/tests/focus_rules.m" "$ROOT/src/FocusRules.m"
 "$WORK/focus_rules"
 pass "focus rules"
+
+# Tab sleep rules (Foundation only).
+clang -fobjc-arc -O0 -Wall -Werror -framework Foundation -I"$ROOT/src" -o "$WORK/sleep_rules" "$ROOT/tests/sleep_rules.m" "$ROOT/src/SleepRules.m" "$ROOT/src/FocusRules.m"
+"$WORK/sleep_rules"
+pass "sleep rules"
 
 # 2. insert-dylib adds a weak load command and the binary still runs.
 clang -O2 -o "$WORK/insert-dylib" "$ROOT/tools/insert-dylib.c"

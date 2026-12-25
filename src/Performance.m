@@ -34,6 +34,8 @@ NSArray<NSString *> *TweakPerformanceSwitches(void) {
     if ([TweakSettings boolForKey:TweakKeyNoBackgroundNetworking]) [s addObject:@"--disable-background-networking"];
     NSInteger limit = [NSUserDefaults.standardUserDefaults integerForKey:TweakKeyRendererLimit];
     if (limit > 0) [s addObject:[NSString stringWithFormat:@"--renderer-process-limit=%ld", (long)limit]];
+    NSString *video = TweakHardwareVideoSwitch();
+    if (video) [s addObject:video];
     return s;
 }
 
