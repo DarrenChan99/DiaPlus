@@ -16,7 +16,6 @@ typedef NS_ENUM(NSInteger, TweakURLBarMode) {
 + (BOOL)revealOnHover;
 + (BOOL)cmdLFocusesSidebar;
 + (BOOL)sidebarShowsFullURL;
-+ (BOOL)sidebarShowsNavButtons;
 + (BOOL)topBarWhenSidebarHidden;
 + (BOOL)boolForKey:(NSString *)key;
 + (void)setBool:(BOOL)value forKey:(NSString *)key;
@@ -28,7 +27,6 @@ extern NSNotificationName const TweakSettingsDidChangeNotification;
 extern NSString *const TweakKeyRevealOnHover;
 extern NSString *const TweakKeyCmdLFocusesSidebar;
 extern NSString *const TweakKeySidebarFullURL;
-extern NSString *const TweakKeySidebarNavButtons;
 extern NSString *const TweakKeyTopBarWhenSidebarHidden;
 extern NSString *const TweakKeyHideAI;
 extern NSString *const TweakKeyBlockAI;
@@ -96,6 +94,7 @@ BOOL TweakLooksLikeAddress(NSString *input);    // "github.com", "localhost:3000
 // Modules.
 void TweakNavBarInstall(void);
 BOOL TweakNavBarShouldHideInWindow(NSWindow *window);
+BOOL TweakNavBarIsRevealed(NSWindow *window);   // the hover bar is down in this window
 void TweakNavBarPerform(NSWindow *window, NSInteger index);  // 0 back, 1 forward, 2 reload
 BOOL TweakNavBarOpenEditor(NSWindow *window, NSRect anchorInWindow);  // Dia's URL editor, placed at anchor
 void TweakSidebarInstall(void);
@@ -120,6 +119,7 @@ void TweakTabsRestore(NSWindow *window, NSArray<NSDictionary *> *entries, void (
 BOOL TweakSidebarShowNotice(NSWindow *window, NSString *text, NSColor *tint);
 BOOL TweakDownloadsAvailable(void);       // Dia's downloads button class was found
 BOOL TweakSidebarHasURLBar(NSWindow *window);
+void TweakSidebarSyncCorner(NSWindow *window);  // window buttons follow the sidebar and the hover bar
 BOOL TweakSidebarFocusURLBar(NSWindow *window);
 void TweakPreferencesInstall(void);
 void TweakPrivacyPatchArgv(void);   // call before main()
@@ -170,3 +170,6 @@ void TweakAgentInstall(void);
 void TweakAgentOrganize(NSWindow *window);     // "Organize Tabs with AI"
 void TweakAgentTabCreated(id webContents);     // from Tabs.m: maybe place it once it settles
 void TweakAgentEditPreferences(void);
+// ⌘G (GroupShortcut.m): current or selected tabs into a new group via Dia's own command.
+void TweakGroupShortcutInstall(void);
+BOOL TweakGroupSelectedTabs(NSWindow *window);

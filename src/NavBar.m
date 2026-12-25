@@ -26,6 +26,12 @@ BOOL TweakNavBarShouldHideInWindow(NSWindow *window) {
 
 static BOOL isRevealed(NSView *pane) { return [[gRevealed objectForKey:pane] boolValue]; }
 
+BOOL TweakNavBarIsRevealed(NSWindow *window) {
+    for (NSView *pane in gPanes.allObjects)
+        if (pane.window == window && !pane.isHiddenOrHasHiddenAncestor && isRevealed(pane)) return YES;
+    return NO;
+}
+
 static void applyPane(NSView *pane) {
     NSView *bar = TweakChildOfClass(pane, kBarClass);
     NSView *content = TweakChildOfClass(pane, kContentClass);
@@ -141,6 +147,7 @@ static void updateReveal(void) {
         if (want != isRevealed(pane)) {
             [gRevealed setObject:@(want) forKey:pane];
             applyPane(pane);
+            TweakSidebarSyncCorner(pane.window);
         }
     }
 }

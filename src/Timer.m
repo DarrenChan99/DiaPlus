@@ -1296,7 +1296,10 @@ static void adopt(NSView *host) {
         for (NSUInteger i = [subs indexOfObject:b] + 1; i < subs.count; i++)
             if (![NSStringFromClass([subs[i] class]) hasPrefix:@"Tweak"]) { [footer addSubview:b positioned:NSWindowAbove relativeTo:nil]; break; }
     }
-    b.hidden = host.isHidden;
+    // Dia 1.62 hides this host when its Library button is off but still lays it out, so the
+    // host's own hidden flag says nothing about us. Only yield to Dia's full-width Library row.
+    NSView *libraryRow = TweakChildOfClass(footer, @"TabSidebar.LibraryCellView");
+    b.hidden = libraryRow && !libraryRow.hidden;
     [b placeOverHost];
     for (NSView *v in host.subviews) if (!v.hidden) v.hidden = YES;
 }

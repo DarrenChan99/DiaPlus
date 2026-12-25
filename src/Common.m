@@ -9,7 +9,6 @@ NSString *const TweakKeyCommandBarTheme = @"daypatch.commandBarTheme";
 NSString *const TweakKeyRevealOnHover = @"daypatch.revealOnHover";
 NSString *const TweakKeyCmdLFocusesSidebar = @"daypatch.cmdLFocusesSidebar";
 NSString *const TweakKeySidebarFullURL = @"daypatch.sidebarShowsFullURL";
-NSString *const TweakKeySidebarNavButtons = @"daypatch.sidebarShowsNavButtons";
 NSString *const TweakKeyTopBarWhenSidebarHidden = @"daypatch.topBarWhenSidebarHidden";
 
 @implementation TweakSettings
@@ -29,10 +28,9 @@ NSString *const TweakKeyTopBarWhenSidebarHidden = @"daypatch.topBarWhenSidebarHi
     [NSUserDefaults.standardUserDefaults registerDefaults:@{
         TweakKeyMode: @(TweakURLBarModeSidebar),
         TweakKeyLastMode: @(TweakURLBarModeSidebar),
-        TweakKeyRevealOnHover: @NO,
+        TweakKeyRevealOnHover: @YES,
         TweakKeyCmdLFocusesSidebar: @YES,
         TweakKeySidebarFullURL: @NO,
-        TweakKeySidebarNavButtons: @YES,
         TweakKeyHideAI: @YES,
         // Network blocking is opt-in; hiding AI UI only changes what's shown locally.
         TweakKeyBlockAI: @NO,
@@ -65,7 +63,6 @@ NSString *const TweakKeyTopBarWhenSidebarHidden = @"daypatch.topBarWhenSidebarHi
 + (BOOL)revealOnHover { return [self.d boolForKey:TweakKeyRevealOnHover]; }
 + (BOOL)cmdLFocusesSidebar { return [self.d boolForKey:TweakKeyCmdLFocusesSidebar]; }
 + (BOOL)sidebarShowsFullURL { return [self.d boolForKey:TweakKeySidebarFullURL]; }
-+ (BOOL)sidebarShowsNavButtons { return [self.d boolForKey:TweakKeySidebarNavButtons]; }
 + (BOOL)topBarWhenSidebarHidden { return [self.d boolForKey:TweakKeyTopBarWhenSidebarHidden]; }
 
 + (BOOL)boolForKey:(NSString *)key { return [self.d boolForKey:key]; }

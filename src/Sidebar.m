@@ -1,5 +1,4 @@
-// Adds an Arc-style URL pill below the tab sidebar header, plus back/forward/
-// reload buttons in the header row next to the traffic lights. Clicking the pill
+// Adds an Arc-style URL pill below the tab sidebar header. Clicking the pill
 // (or ⌘L) opens Dia's own URL editor (autocomplete, history, tabs, search)
 // anchored over the pill instead of the top bar.
 #import "Common.h"
@@ -11,7 +10,6 @@ static const CGFloat kRowHeight = 40;   // pill 30 + 2 top + 8 bottom
 static const CGFloat kPillHeight = 30;
 static const CGFloat kSideInset = 6;    // same as the pinned tiles and tabs below it
 static const void *kBarKey = &kBarKey;
-static const void *kNavKey = &kNavKey;
 static const void *kGapKey = &kGapKey;
 static void noteVisibility(NSView *c);
 
@@ -152,40 +150,6 @@ static NSColor *dyn(CGFloat darkWhite, CGFloat darkAlpha, CGFloat lightWhite, CG
 
 @end
 
-#pragma mark - Nav buttons
-
-@interface TweakNavButtons : NSView
-@end
-
-@implementation TweakNavButtons
-
-- (instancetype)initWithFrame:(NSRect)frame {
-    if (!(self = [super initWithFrame:frame])) return nil;
-    NSArray *symbols = @[@"chevron.left", @"chevron.right", @"arrow.clockwise"];
-    NSArray *labels = @[@"Back", @"Forward", @"Reload"];
-    for (NSUInteger i = 0; i < symbols.count; i++) {
-        NSButton *b = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:symbols[i] accessibilityDescription:labels[i]]
-                                         target:self action:@selector(tap:)];
-        b.bordered = NO;
-        b.tag = i;
-        b.toolTip = labels[i];
-        b.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightSemibold];
-        b.contentTintColor = NSColor.secondaryLabelColor;
-        [self addSubview:b];
-    }
-    return self;
-}
-
-- (void)layout {
-    [super layout];
-    CGFloat w = 26, x = 0;
-    for (NSView *b in self.subviews) { b.frame = NSMakeRect(x, 0, w, NSHeight(self.bounds)); x += w; }
-}
-
-- (void)tap:(NSButton *)sender { TweakNavBarPerform(self.window, sender.tag); }
-
-@end
-
 #pragma mark - Title observation
 
 @interface TweakTitleObserver : NSObject
@@ -260,23 +224,6 @@ static void applyContainer(NSView *c) {
         bar.frame = NSMakeRect(0, headerBottom, NSWidth(c.bounds), kRowHeight);
         [bar refresh];
     }
-
-    TweakNavButtons *nav = objc_getAssociatedObject(header, kNavKey);
-    BOOL navOn = on && TweakSettings.sidebarShowsNavButtons;
-    if (navOn && !nav) {
-        nav = [[TweakNavButtons alloc] initWithFrame:NSZeroRect];
-        objc_setAssociatedObject(header, kNavKey, nav, OBJC_ASSOCIATION_RETAIN);
-    }
-    if (navOn) {
-        if (nav.superview != header) [header addSubview:nav];
-        // Vertically centre on the traffic lights' stack.
-        NSView *stack = header.subviews.firstObject;
-        CGFloat mid = stack ? NSMidY(stack.frame) : NSHeight(header.bounds) / 2;
-        CGFloat w = 78, h = 26;
-        nav.frame = NSMakeRect(NSWidth(header.bounds) - w - 8, mid - h / 2, w, h);
-    } else {
-        [nav removeFromSuperview];
-    }
 }
 
 // Adds or removes the bar; if that changed, the top bar re-evaluates its visibility
@@ -291,11 +238,39 @@ static void reapplyContainer(NSView *c) {
         });
 }
 
+#pragma mark - Window buttons
+
+// Dia keeps the traffic lights and sidebar toggle in a corner view beside the sidebar, and
+// leaves it up when the sidebar closes: fine over its own top bar, but we give that space to
+// the page. Hide the corner while the sidebar is closed, unless the hover bar is down. Only views
+// we hid are ever shown again, so Dia's own hiding is left alone.
+static const void *kCornerHiddenKey = &kCornerHiddenKey;
+static void syncCorner(NSView *c) {
+    NSView *corner = TweakChildOfClass(c.superview, @"TabSidebar.SidebarCornerView");
+    if (!corner) return;
+    BOOL hide = c.hidden && TweakNavBarShouldHideInWindow(c.window) && !TweakNavBarIsRevealed(c.window);
+    BOOL ours = [objc_getAssociatedObject(corner, kCornerHiddenKey) boolValue];
+    if (hide == corner.hidden || (!hide && !ours)) return;
+    objc_setAssociatedObject(corner, kCornerHiddenKey, @(hide), OBJC_ASSOCIATION_RETAIN);
+    corner.hidden = hide;
+}
+
+void TweakSidebarSyncCorner(NSWindow *window) {
+    for (NSView *c in gContainers.allObjects) if (c.window == window) syncCorner(c);
+}
+
+static void (*origSetHidden)(id, SEL, BOOL);
+static void hookedSetHidden(NSView *self, SEL _cmd, BOOL hidden) {
+    origSetHidden(self, _cmd, hidden);
+    syncCorner(self);
+}
+
 static void hookedLayout(NSView *self, SEL _cmd) {
     origLayout(self, _cmd);
     [gContainers addObject:self];
     reapplyContainer(self);
     noteVisibility(self);
+    syncCorner(self);
 }
 
 static TweakSidebarURLBar *visibleBar(NSWindow *window) {
@@ -344,6 +319,7 @@ void TweakSidebarInstall(void) {
     if (!cls) { NSLog(@"[daypatch] SidebarContainerRootView not found; sidebar URL bar inactive"); return; }
     gContainers = [NSHashTable weakObjectsHashTable];
     origLayout = (void *)TweakHook(cls, @selector(layout), (IMP)hookedLayout);
+    origSetHidden = (void *)TweakHook(cls, @selector(setHidden:), (IMP)hookedSetHidden);
     // Refresh on navigation-ish events: Dia's window title follows the active tab's
     // page title, and switching windows/tabs changes it too. A slow timer covers
     // pages that change URL without changing title. Also attaches a bar the container's
@@ -353,6 +329,7 @@ void TweakSidebarInstall(void) {
         for (NSView *c in gContainers.allObjects) {
             if (!barFor(c).superview) reapplyContainer(c);
             noteVisibility(c);
+            syncCorner(c);
             [barFor(c) refresh];
         }
     };

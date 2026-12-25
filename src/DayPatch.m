@@ -12,6 +12,8 @@ static void installKeyMonitor(void) {
         if (mods == (NSEventModifierFlagOption | NSEventModifierFlagCommand) && [key isEqualToString:@"t"] &&
             TweakTimerTogglePanel(e.window ?: NSApp.keyWindow))
             return nil;
+        if (mods == NSEventModifierFlagCommand && [key isEqualToString:@"g"] && TweakGroupSelectedTabs(e.window ?: NSApp.keyWindow))
+            return nil;   // takes ⌘G from Find Next
         if (mods == (NSEventModifierFlagControl | NSEventModifierFlagCommand) && [key isEqualToString:@"u"]) {
             [TweakSettings toggleHiding];
             return nil;
@@ -57,6 +59,7 @@ __attribute__((constructor)) static void init(void) {
         TweakHandoffInstall();
         TweakSiteIconsInstall();
         TweakAgentInstall();
+        TweakGroupShortcutInstall();
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *n) { showPatchedName(); }];
         NSLog(@"[daypatch] installed");
